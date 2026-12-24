@@ -28,7 +28,10 @@ class Fake:
     def __call__(self, context):
         return Plan(
             steps=[
-                ToolCall(tool="audio.convert", inputs=context["selected"], params={"format": "mp3"})
+                ToolCall(
+                    tool="audio.clip", inputs=context["selected"], params={"start": 30, "end": 60}
+                ),
+                ToolCall(tool="audio.convert", inputs=["step_1.audio"], params={"format": "mp3"}),
             ]
         )
 
@@ -51,12 +54,37 @@ def check(window, errors):
         js("document.querySelector('.examples button').click()")
         until("!document.querySelector('.send').disabled")
         js("document.querySelector('.send').click()")
-        until("document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')")
+        until(
+            "document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')"
+        )
         print(js("document.body.innerText"))
-        if "--live" in sys.argv:
-            assert "0:30" in js("document.querySelector('.output').innerText")
+        assert "0:30" in js("document.querySelector('.output').innerText")
         js("document.querySelector('.listen').click()")
         until("!!document.querySelector('.listen rect')")
+        slider = "document.querySelector('.output input[type=range]')"
+        until(f"{slider}.valueAsNumber > 0.2")
+        # 拖动预览期间播放器继续计时，松手后应从所选位置继续。
+        js(f"const bar = {slider}; bar.value = 12; bar.dispatchEvent(new Event('input'))")
+        time.sleep(0.4)
+        assert js(f"{slider}.valueAsNumber") == 12
+        js(f"{slider}.dispatchEvent(new Event('change'))")
+        until(f"{slider}.valueAsNumber > 12.1")
+        js("document.querySelector('.listen').click()")
+        until("!document.querySelector('.listen rect')")
+        until(f"{slider}.valueAsNumber === 0")
+        # 从末尾前一秒直接试听，播放结束后自动复位。
+        js(
+            f"{slider}.value = Number({slider}.max) - 1; {slider}.dispatchEvent(new Event('change'))"
+        )
+        until(f"{slider}.valueAsNumber > 20")
+        until(f"{slider}.valueAsNumber === 0 && !document.querySelector('.listen rect')")
+        js("document.querySelector('.output + details summary').click()")
+        js("document.querySelector('.output + details .step button').click()")
+        until("!!document.querySelector('details .seek')")
+        js("document.querySelector('.sources button').click()")
+        until("!!document.querySelector('.source-seek input')")
+        js("document.querySelector('.listen').click()")
+        until("!document.querySelector('.source-seek') && !!document.querySelector('.listen rect')")
         js("document.querySelector('.listen').click()")
         until("!document.querySelector('.listen rect')")
         js("document.querySelector('footer button').click()")
@@ -67,7 +95,9 @@ def check(window, errors):
         js("document.querySelector('.new').click()")
         until("!!document.querySelector('.landing')")
         js("document.querySelector('nav button:last-child').click()")
-        until("document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')")
+        until(
+            "document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')"
+        )
         print("桌面交互通过")
     except Exception:
         errors.append(traceback.format_exc())

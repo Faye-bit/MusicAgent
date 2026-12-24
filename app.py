@@ -3,11 +3,11 @@
 import os
 import re
 import shutil
-import subprocess
 import threading
 from pathlib import Path
 
 import webview
+from AppKit import NSSound
 from dotenv import dotenv_values
 
 from core.agent import Planner, process
@@ -26,6 +26,7 @@ class Desktop:
         self._lock = threading.Lock()
         self._active = ""
         self._stop = threading.Event()
+        self._audio_lock = threading.Lock()
         self._player = None
         self._playing = ""
         self._draft = {}
@@ -40,11 +41,9 @@ class Desktop:
         )
 
     def state(self, session):
-        playing = self._playing if self._player and self._player.poll() is None else ""
         return dict(
             tasks=[t.model_dump() for t in self._db.history(session)],
             active=self._active,
-            playing=playing,
         )
 
     def _folder(self, session):
@@ -137,13 +136,35 @@ class Desktop:
                         return path, item.name
         raise ValueError("音频已移除")
 
-    def play(self, session, key):
-        if self._player and self._player.poll() is None:
-            self._player.terminate()
-        self._playing = key
-        if key:
-            path, _ = self._find(session, key)
-            self._player = subprocess.Popen(["/usr/bin/afplay", str(path)])
+    def playback(self):
+        """单独查询系统播放器的实际时间，刷新进度时不用反复读取整个会话。"""
+        with self._audio_lock:
+            if self._player and self._player.isPlaying():
+                return dict(id=self._playing, seconds=self._player.currentTime())
+            self._player = None
+            self._playing = ""
+            return dict(id="", seconds=0)
+
+    def play(self, session, key, seconds=0):
+        # 播放、跳转和停止可能来自不同的桌面桥线程，同一时刻只进行一个操作。
+        with self._audio_lock:
+            if key and key == self._playing and self._player and self._player.isPlaying():
+                self._player.setCurrentTime_(max(0, min(seconds, self._player.duration())))
+                return
+            if self._player:
+                self._player.stop()
+                self._player = None
+                self._playing = ""
+            if key:
+                path, _ = self._find(session, key)
+                sound = NSSound.alloc().initWithContentsOfFile_byReference_(str(path), True)
+                if not sound:
+                    raise ValueError("无法读取音频")
+                sound.setCurrentTime_(max(0, min(seconds, sound.duration())))
+                if not sound.play():
+                    raise ValueError("无法开始试听")
+                self._player = sound
+                self._playing = key
 
     def export(self, session, key):
         path, name = self._find(session, key)

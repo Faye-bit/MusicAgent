@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SeekBar from './SeekBar.vue'
 import { ref, computed, nextTick, onMounted } from 'vue'
 import {
   AudioLines,
@@ -61,15 +62,14 @@ type Info = {
 }
 interface Bridge {
   info(): Promise<Info>
-  state(
-    session: string,
-  ): Promise<{ tasks: Task[]; active: string; playing: string }>
+  state(session: string): Promise<{ tasks: Task[]; active: string }>
   toggle(id: string, enabled: boolean): Promise<void>
   choose(session: string): Promise<{ items: AudioFile[]; error?: string }>
   discard(id: string): Promise<void>
   submit(session: string, prompt: string, ids: string[]): Promise<string>
   cancel(): Promise<void>
-  play(session: string, id: string): Promise<void>
+  play(session: string, id: string, seconds: number): Promise<void>
+  playback(): Promise<{ id: string; seconds: number }>
   export(session: string, id: string): Promise<string>
 }
 declare global {
@@ -90,7 +90,8 @@ const prompt = ref(''),
   panel = ref(''),
   notice = ref(''),
   active = ref(''),
-  playing = ref('')
+  playing = ref(''),
+  position = ref(0)
 const sending = ref(false),
   cancelling = ref(false),
   scroll = ref<HTMLElement>(),
@@ -130,7 +131,6 @@ async function refresh(bottom = false) {
   const state = await bridge().state(id)
   if (id !== session.value) return
   const finished = active.value && !state.active
-  playing.value = state.playing
   active.value = state.active
   tasks.value = state.tasks
   if (finished) {
@@ -146,7 +146,7 @@ async function refresh(bottom = false) {
 async function open(id: string) {
   if (sending.value || id === session.value) return
   for (const a of selected.value) await bridge().discard(a.id)
-  await bridge().play(session.value, '')
+  await play('')
   selected.value = []
   prompt.value = ''
   session.value = id
@@ -194,12 +194,21 @@ async function toggle(p: Plugin) {
   await bridge().toggle(p.id, !(info.value?.settings[p.id] ?? p.enabled))
   await load()
 }
-async function play(id: string) {
-  await bridge().play(session.value, playing.value === id ? '' : id)
-  await refresh()
+// 拖动和切换文件后，丢弃操作前发出的旧进度查询，避免滑块跳回原位。
+let revision = 0
+async function readPosition() {
+  const version = revision
+  const state = await bridge().playback()
+  if (version === revision) {
+    playing.value = state.id
+    position.value = state.seconds
+  }
 }
-function time(n: number) {
-  return Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0')
+async function play(id: string, seconds?: number) {
+  const version = ++revision
+  const target = seconds === undefined && playing.value === id ? '' : id
+  await bridge().play(session.value, target, seconds ?? 0)
+  if (version === revision) await readPosition()
 }
 function sources(t: Task) {
   return t.selected
@@ -220,8 +229,11 @@ onMounted(() => {
     await refresh()
     // 空闲时不轮询磁盘，只在执行任务和试听期间读取状态。
     setInterval(() => {
-      if (active.value || playing.value) refresh()
+      if (active.value) refresh()
     }, 500)
+    setInterval(() => {
+      if (playing.value) readPosition()
+    }, 200)
   }
   if (window.pywebview?.api) ready()
   else window.addEventListener('pywebviewready', ready, { once: true })
@@ -290,6 +302,15 @@ onMounted(() => {
             <component :is="playing === a.id ? Square : Play" />{{ a.name }}
           </button>
         </div>
+        <template v-for="a in sources(t)">
+          <SeekBar
+            class="source-seek"
+            v-if="playing === a.id"
+            :duration="a.metadata.duration_seconds"
+            :position="playing === a.id ? position : 0"
+            @seek="play(a.id, $event)"
+          />
+        </template>
         <div class="answer">
           <i><AudioLines /></i>
           <div class="response">
@@ -329,12 +350,15 @@ onMounted(() => {
                 />
               </button>
               <div>
-                <span>{{ a.name }}</span
-                ><small
+                <span>{{ a.name }}</span><small
                   >{{ a.format.toUpperCase() }} ·
-                  {{ time(a.metadata.duration_seconds) }} ·
                   {{ a.metadata.sample_rate_hz }} Hz</small
                 >
+                <SeekBar
+                  :duration="a.metadata.duration_seconds"
+                  :position="playing === a.id ? position : 0"
+                  @seek="play(a.id, $event)"
+                />
               </div>
               <button title="作为下一次输入" @click="reuse(a)"><Plus /></button>
               <button
@@ -348,13 +372,21 @@ onMounted(() => {
             </div>
             <details v-if="outputs(t).length > 1">
               <summary>中间文件</summary>
-              <div class="step" v-for="a in outputs(t).slice(0, -1)">
-                <button @click="play(a.id)">
-                  <component :is="playing === a.id ? Square : Play" />{{
-                    a.name
-                  }}</button
-                ><button @click="reuse(a)"><Plus /></button>
-              </div>
+              <template v-for="a in outputs(t).slice(0, -1)" :key="a.id"
+                ><div class="step">
+                  <button @click="play(a.id)">
+                    <component :is="playing === a.id ? Square : Play" />{{
+                      a.name
+                    }}</button
+                  ><button @click="reuse(a)"><Plus /></button>
+                </div>
+                <SeekBar
+                  v-if="playing === a.id"
+                  :duration="a.metadata.duration_seconds"
+                  :position="playing === a.id ? position : 0"
+                  @seek="play(a.id, $event)"
+                />
+              </template>
             </details>
           </div>
         </div>
