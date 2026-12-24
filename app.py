@@ -1,15 +1,18 @@
 """macOS 桌面入口。只向前端暴露任务操作，密钥与真实路径留在 Python 侧。"""
-from pathlib import Path
+
 import os
 import re
 import shutil
 import subprocess
 import threading
+from pathlib import Path
+
 import webview
 from dotenv import dotenv_values
+
 from core.agent import Planner, process
-from core.contracts import uid, inspect_audio
-from core.plugins import Registry, ROOT
+from core.contracts import inspect_audio, uid
+from core.plugins import ROOT, Registry
 from core.store import Store, Task
 
 DATA = Path.home() / "Library/Application Support/MusicAgent"
@@ -28,14 +31,21 @@ class Desktop:
         self._draft = {}
 
     def info(self):
-        return dict(model=self._planner.model, configured=bool(self._planner.key),
-                    plugins=self._registry.entries, settings=self._db.enabled(),
-                    sessions=self._db.sessions())
+        return dict(
+            model=self._planner.model,
+            configured=bool(self._planner.key),
+            plugins=self._registry.entries,
+            settings=self._db.enabled(),
+            sessions=self._db.sessions(),
+        )
 
     def state(self, session):
         playing = self._playing if self._player and self._player.poll() is None else ""
-        return dict(tasks=[t.model_dump() for t in self._db.history(session)],
-                    active=self._active, playing=playing)
+        return dict(
+            tasks=[t.model_dump() for t in self._db.history(session)],
+            active=self._active,
+            playing=playing,
+        )
 
     def _folder(self, session):
         if not re.fullmatch("[a-f0-9]{16}", session):
@@ -50,8 +60,10 @@ class Desktop:
 
     def choose(self, session):
         selection = self._window.create_file_dialog(
-            webview.FileDialog.OPEN, allow_multiple=True,
-            file_types=("音频文件 (*.wav;*.mp3;*.flac)",))
+            webview.FileDialog.OPEN,
+            allow_multiple=True,
+            file_types=("音频文件 (*.wav;*.mp3;*.flac)",),
+        )
         items = []
         folder = self._folder(session)
         for name in selection or []:
@@ -82,8 +94,9 @@ class Desktop:
             folder = self._folder(session)
             history = self._db.history(session)
             known = {a.id for t in history for a in t.files if a.type == "audio"}
-            files = [self._draft[k][1] for k in ids
-                     if k in self._draft and self._draft[k][0] == session]
+            files = [
+                self._draft[k][1] for k in ids if k in self._draft and self._draft[k][0] == session
+            ]
             if set(ids) - known - {a.id for a in files}:
                 return "找不到所选文件"
             task = Task(prompt=prompt.strip(), selected=ids, files=files)
@@ -95,8 +108,15 @@ class Desktop:
 
         def worker():
             try:
-                process(self._registry, self._planner, folder, history + [task], task,
-                        lambda: self._db.save(session, task), self._stop)
+                process(
+                    self._registry,
+                    self._planner,
+                    folder,
+                    history + [task],
+                    task,
+                    lambda: self._db.save(session, task),
+                    self._stop,
+                )
             finally:
                 with self._lock:
                     self._active = ""
@@ -149,9 +169,16 @@ def create(api):
     page = ROOT / "ui/dist/index.html"
     if not page.exists():
         raise SystemExit("请先运行 npm --prefix ui run build")
-    window = webview.create_window("MusicAgent", html=page.read_text(), js_api=api,
-                                   width=1160, height=780, min_size=(900, 640),
-                                   text_select=True, background_color="#FAFAFC")
+    window = webview.create_window(
+        "MusicAgent",
+        html=page.read_text(),
+        js_api=api,
+        width=1160,
+        height=780,
+        min_size=(900, 640),
+        text_select=True,
+        background_color="#FAFAFC",
+    )
     api._window = window
     window.events.closed += api._close
     return window

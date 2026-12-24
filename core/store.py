@@ -1,8 +1,11 @@
 """SQLite 只保存小型任务记录，录音和输出按会话分目录存放。"""
+
 import json
 import sqlite3
 from contextlib import closing
+
 from pydantic import Field
+
 from .contracts import Artifact, Record, uid
 
 
@@ -11,14 +14,18 @@ class Task(Record):
     prompt: str
     status: str = "排队中"
     reply: str = ""
-    selected: list[str] = []
-    files: list[Artifact] = []
-    plan: list[str] = []
-    logs: list[dict] = []
+    selected: list[str] = Field(default_factory=list)
+    files: list[Artifact] = Field(default_factory=list)
+    plan: list[str] = Field(default_factory=list)
+    logs: list[dict] = Field(default_factory=list)
 
     def summary(self):
-        return dict(request=self.prompt, reply=self.reply, selected=self.selected,
-                    completed=[log for log in self.logs if log["state"] == "完成"])
+        return dict(
+            request=self.prompt,
+            reply=self.reply,
+            selected=self.selected,
+            completed=[log for log in self.logs if log["state"] == "完成"],
+        )
 
 
 class Store:
@@ -43,19 +50,25 @@ class Store:
             return db.execute(sql, params).fetchall()
 
     def save(self, session, task):
-        self.query("INSERT INTO tasks VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
-                   (task.id, session, task.model_dump_json()))
+        self.query(
+            "INSERT INTO tasks VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+            (task.id, session, task.model_dump_json()),
+        )
 
     def history(self, session):
-        return [Task.model_validate_json(row[0]) for row in self.query(
-            "SELECT data FROM tasks WHERE session=? ORDER BY rowid", (session,))]
+        return [
+            Task.model_validate_json(row[0])
+            for row in self.query(
+                "SELECT data FROM tasks WHERE session=? ORDER BY rowid", (session,)
+            )
+        ]
 
     def sessions(self):
-        rows = self.query("""SELECT session, min(rowid), max(rowid) FROM tasks
-                             GROUP BY session ORDER BY max(rowid) DESC""")
-        return [dict(id=s, title=json.loads(self.query(
-            "SELECT data FROM tasks WHERE rowid=?", (first,))[0][0])["prompt"][:32])
-                for s, first, _ in rows]
+        # 按最近一次活动排序，但保留第一轮提问作为标题。
+        rows = self.query("""SELECT t.session, t.data FROM tasks t JOIN
+            (SELECT min(rowid) first_id, max(rowid) last_id FROM tasks GROUP BY session) s
+            ON t.rowid=s.first_id ORDER BY s.last_id DESC""")
+        return [{"id": key, "title": json.loads(data)["prompt"][:32]} for key, data in rows]
 
     def enabled(self):
         return {k: v == "1" for k, v in self.query("SELECT key,value FROM settings")}

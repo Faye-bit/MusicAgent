@@ -1,9 +1,12 @@
 """工具只操作工作副本。命令中的选项由本文件确定，不执行模型生成的命令行。"""
+
 import subprocess
 from typing import Literal
+
 from imageio_ffmpeg import get_ffmpeg_exe
 from pydantic import Field
-from core.contracts import Record, ToolSpec, ToolResult, inspect_audio, uid
+
+from core.contracts import Record, ToolResult, ToolSpec, inspect_audio, uid
 
 FFMPEG = get_ffmpeg_exe()
 
@@ -27,8 +30,14 @@ class Convert(Record):
 
 
 def spec(name, title, description, params=Record, many=False):
-    return ToolSpec(name="audio." + name, title=title, description=description,
-                    params=params, minimum=2 if many else 1, maximum=12 if many else 1)
+    return ToolSpec(
+        name="audio." + name,
+        title=title,
+        description=description,
+        params=params,
+        minimum=2 if many else 1,
+        maximum=12 if many else 1,
+    )
 
 
 TOOLS = [
@@ -37,7 +46,7 @@ TOOLS = [
     spec("gain", "调整音量", "按分贝调整音量，负值降低，输出 WAV", Gain),
     spec("concat", "拼接", "按输入顺序首尾连接，输出 WAV", many=True),
     spec("mix", "混合", "从头同时叠加，保留最长时长，输出 WAV", many=True),
-    spec("convert", "转换格式", "导出指定格式，放在编辑结束后", Convert)
+    spec("convert", "转换格式", "导出指定格式，放在编辑结束后", Convert),
 ]
 
 

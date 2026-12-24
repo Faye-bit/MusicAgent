@@ -1,10 +1,13 @@
 """只扫描清单。用户未信任第三方插件时，不导入其 Python 文件。"""
+
 import importlib.util
 import json
 import re
 from pathlib import Path
+
 from pydantic import ValidationError
-from .contracts import ToolSpec, ToolResult
+
+from .contracts import ToolResult, ToolSpec
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILTINS = {"audio", "tempo"}
@@ -21,8 +24,11 @@ class Registry:
             self.entries.append(row)
             try:
                 meta = json.loads(manifest.read_text())
-                if (not re.fullmatch("[a-z][a-z0-9_]*", key) or meta["id"] != key
-                        or meta["api"] != 1):
+                if (
+                    not re.fullmatch("[a-z][a-z0-9_]*", key)
+                    or meta["id"] != key
+                    or meta["api"] != 1
+                ):
                     raise ValueError("目录编号或接口版本不匹配")
                 row.update(name=meta["name"], version=meta["version"])
                 if meta["network"] or meta["paid"]:
@@ -35,8 +41,12 @@ class Registry:
                 # 所有工具检查完才一起登记，避免插件加载一半就出错。
                 pending = {}
                 for tool in module.TOOLS:
-                    if (not isinstance(tool, ToolSpec) or not tool.name.startswith(key + ".")
-                            or tool.name in pending or not callable(module.run)):
+                    if (
+                        not isinstance(tool, ToolSpec)
+                        or not tool.name.startswith(key + ".")
+                        or tool.name in pending
+                        or not callable(module.run)
+                    ):
                         raise ValueError("工具声明冲突或缺少入口")
                     pending[tool.name] = (tool, module.run, meta["version"])
                 row["tools"] = [item[0].title for item in pending.values()]
@@ -49,7 +59,7 @@ class Registry:
     def execute(self, call, refs, folder, stop):
         if call.tool not in self.tools:
             raise ValueError("所选工具不可用")
-        spec, run, version = self.tools[call.tool]
+        spec, run, _ = self.tools[call.tool]
         if not spec.minimum <= len(call.inputs) <= spec.maximum:
             raise ValueError("输入文件数量不符合工具要求")
         inputs = [refs.get(key) for key in call.inputs]
@@ -61,7 +71,11 @@ class Registry:
             raise ValueError("请检查参数：" + str(exc.errors()[0]["loc"])) from None
         result = ToolResult.model_validate(run(call.tool, inputs, params, folder, stop))
         output = result.outputs.get(spec.output)
-        if (not output or output.type != spec.output or len(result.outputs) != 1
-                or (output.file_id and not (folder / output.file_id).is_file())):
+        if (
+            not output
+            or output.type != spec.output
+            or len(result.outputs) != 1
+            or (output.file_id and not (folder / output.file_id).is_file())
+        ):
             raise ValueError("插件返回的结果与声明不一致")
         return result

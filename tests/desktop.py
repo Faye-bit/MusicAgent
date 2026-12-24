@@ -1,13 +1,17 @@
 """在真正的 macOS 窗口里跑一次离线验收，替换模型和文件选择框，保留桌面桥。"""
-from tempfile import TemporaryDirectory
-from pathlib import Path
+
+import sys
 import time
 import traceback
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 import webview
+
 from app import Desktop, create
-from tests.smoke import sample
 from core.contracts import Plan, ToolCall
 from core.store import Store
+from tests.smoke import sample
 
 
 class Demo(Desktop):
@@ -22,28 +26,39 @@ class Fake:
     key = "test"
 
     def __call__(self, context):
-        return Plan(steps=[ToolCall(tool="audio.convert", inputs=context["selected"],
-                                    params={"format": "mp3"})])
+        return Plan(
+            steps=[
+                ToolCall(tool="audio.convert", inputs=context["selected"], params={"format": "mp3"})
+            ]
+        )
 
 
 def check(window, errors):
     js = window.evaluate_js
+
     def until(condition):
-        for _ in range(80):
+        for _ in range(500 if "--live" in sys.argv else 80):
             if js(condition):
                 return
-            time.sleep(.1)
+            time.sleep(0.1)
         raise AssertionError(condition + " " + str(js("document.body.innerText")))
+
     try:
-        until("document.body.innerText.includes('demo')")
+        until("!!document.querySelector('header b.ok')")
         print(js("document.body.innerText"))
         js("document.querySelector('.actions button').click()")
         until("!!document.querySelector('.chips')")
         js("document.querySelector('.examples button').click()")
         until("!document.querySelector('.send').disabled")
         js("document.querySelector('.send').click()")
-        until("!!document.querySelector('.output')")
+        until("document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')")
         print(js("document.body.innerText"))
+        if "--live" in sys.argv:
+            assert "0:30" in js("document.querySelector('.output').innerText")
+        js("document.querySelector('.listen').click()")
+        until("!!document.querySelector('.listen rect')")
+        js("document.querySelector('.listen').click()")
+        until("!document.querySelector('.listen rect')")
         js("document.querySelector('footer button').click()")
         until("!!document.querySelector('[role=switch]')")
         js("document.querySelector('[role=switch]').click()")
@@ -52,7 +67,7 @@ def check(window, errors):
         js("document.querySelector('.new').click()")
         until("!!document.querySelector('.landing')")
         js("document.querySelector('nav button:last-child').click()")
-        until("!!document.querySelector('.output')")
+        until("document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')")
         print("桌面交互通过")
     except Exception:
         errors.append(traceback.format_exc())
@@ -63,7 +78,8 @@ def check(window, errors):
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         api = Demo(Path(tmp))
-        api._planner = Fake()
+        if "--live" not in sys.argv:
+            api._planner = Fake()
         window = create(api)
         errors = []
         webview.start(check, (window, errors))

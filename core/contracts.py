@@ -1,7 +1,9 @@
 """规划器和插件共用的约定。模型只能选择编号，磁盘路径由本地程序保管。"""
+
 from pathlib import Path
-from uuid import uuid4
 from typing import Literal
+from uuid import uuid4
+
 import soundfile as sf
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -41,13 +43,21 @@ def inspect_audio(path: Path, name: str, sources=None):
     """导入与插件输出都读取真实文件头，避免仅凭扩展名判断格式。"""
     fmt = path.suffix[1:].lower()
     info = sf.info(path)
-    if (info.format != FORMATS.get(fmt) or info.frames <= 0
-            or (fmt == "wav" and not info.subtype.startswith("PCM"))):
+    if (
+        info.format != FORMATS.get(fmt)
+        or info.frames <= 0
+        or (fmt == "wav" and not info.subtype.startswith("PCM"))
+    ):
         raise ValueError("请选择有效的 PCM WAV、MP3 或 FLAC 文件")
-    return Artifact(id=path.stem, name=name, type="audio", format=fmt,
-                    file_id=path.name, source=sources or [],
-                    metadata={"duration_seconds": round(info.duration, 4),
-                              "sample_rate_hz": info.samplerate})
+    return Artifact(
+        id=path.stem,
+        name=name,
+        type="audio",
+        format=fmt,
+        file_id=path.name,
+        source=sources or [],
+        metadata={"duration_seconds": round(info.duration, 4), "sample_rate_hz": info.samplerate},
+    )
 
 
 class ToolSpec(Record):
@@ -60,8 +70,13 @@ class ToolSpec(Record):
     output: Literal["audio", "analysis"] = "audio"
 
     def describe(self):
-        return dict(tool=self.name, usage=self.description, inputs=[self.minimum, self.maximum],
-                    output=self.output, params=self.params.model_json_schema())
+        return dict(
+            tool=self.name,
+            usage=self.description,
+            inputs=[self.minimum, self.maximum],
+            output=self.output,
+            params=self.params.model_json_schema(),
+        )
 
 
 class ToolCall(Record):
