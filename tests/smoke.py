@@ -6,11 +6,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 
-from dotenv import dotenv_values
-
-from core.agent import Planner, process
+from app import DATA, Desktop
+from core.agent import process
 from core.contracts import Plan, ToolCall, inspect_audio, uid
-from core.plugins import ROOT, Registry
+from core.plugins import Registry
 from core.store import Store, Task
 
 
@@ -44,7 +43,7 @@ def smoke(live=False):
                 ]
             )
 
-        model = Planner(dotenv_values(ROOT / ".env")) if live else simulated
+        model = Desktop(folder / "live", profile_dir=DATA)._planner if live else simulated
         process(reg, model, folder, [task], task, lambda: db.save("demo", task), Event())
         result = db.history("demo")[0]
         print(result.status, result.reply, result.logs)

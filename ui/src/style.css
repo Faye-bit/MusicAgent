@@ -453,11 +453,12 @@ em {
   text-align: center;
   color: #828299;
 }
-.key-form .row:first-child {
-  margin: 20px 0;
+.key-form > label {
+  display: block;
+  margin: 16px 0 8px;
 }
 .key-form .row {
-  margin-bottom: 8px;
+  margin: 16px 0 8px;
 }
 .key-field,
 .key-actions {
@@ -475,6 +476,7 @@ em {
   box-shadow: 0 0 0 3px #5956df14;
 }
 .key-field input {
+  height: 34px;
   flex: 1;
   min-width: 0;
   border: none;

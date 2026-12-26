@@ -1,19 +1,19 @@
 """macOS 桌面入口。只向前端暴露任务操作，不向前端返回已保存的密钥或文件路径。"""
 
+import json
 import os
 import re
 import shutil
 import threading
 from copy import copy
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import webview
 from AppKit import NSSound
 from dotenv import dotenv_values
 from keyring.backends.macOS import Keyring
 
-from core.agent import Planner, process
+from core.agent import Planner, process, service_base
 from core.contracts import inspect_audio, uid
 from core.plugins import ROOT, Registry
 from core.store import Store, Task
@@ -26,16 +26,37 @@ SERVICE = "MusicAgent LLM"
 
 
 class Desktop:
-    def __init__(self, base=DATA, *, vault=None, config=None):
+    def __init__(self, base=DATA, *, vault=None, config=None, profile_dir=None):
         self._db = Store(base)
         self._registry = Registry(self._db.enabled())
         if config is None:
             config = {**dotenv_values(ROOT / ".env"), **os.environ}
         self._planner = Planner(config)
+        self._profile = (profile_dir or base) / "model.json"
+        # 环境中的密钥只属于原来的地址。界面选了别的服务时，即使钥匙串
+        # 暂时不可用，也不能拿旧服务的密钥去请求新服务。
+        try:
+            self._planner.base = service_base(self._planner.base)
+        except ValueError:
+            self._planner.base, self._planner.key = "", None
+        try:
+            profile = json.loads(self._profile.read_text(encoding="utf-8"))
+            endpoint = service_base(profile["base"])
+            model = profile["model"].strip()
+            if not model:
+                raise ValueError
+            if endpoint != self._planner.base:
+                self._planner.key = None
+            self._planner.base, self._planner.model = endpoint, model
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            # 损坏的配置需要重新填写，避免静默改用另一家服务。
+            self._planner.base, self._planner.model, self._planner.key = "", "", None
         self._vault = vault if vault is not None else Keyring()
         self._key_source = "环境配置" if self._planner.key else "未配置"
         try:
-            saved = self._vault.get_password(SERVICE, self._planner.base)
+            saved = self._planner.base and self._vault.get_password(SERVICE, self._planner.base)
         except Exception:
             # 钥匙串锁定时仍能打开应用、查看历史或重新输入临时密钥。
             saved = None
@@ -52,19 +73,36 @@ class Desktop:
         self._playing = ""
         self._draft = {}
 
-    def save_api_key(self, value):
-        """空值表示将旧配置迁入钥匙串，不需要把原来的密钥传给网页。"""
+    def save_model(self, address, model, value):
+        """地址和模型名写入本地配置，密钥按完整基础地址单独保管。"""
+        try:
+            endpoint = service_base(address)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        model = model.strip()
+        if not model or not model.isprintable():
+            return {"error": "请输入模型名称"}
         with self._lock:
-            key = self._planner.key if value == "" else value.strip()
+            same = endpoint == self._planner.base
+            if not same and not value.strip():
+                return {"error": "服务地址已更改，请填写该服务的 API Key"}
+            key = self._planner.key if value == "" and same else value.strip()
             if not key or not re.fullmatch(r"[!-~]{1,1024}", key):
                 return {"error": "请输入有效的 API Key，不能包含空格或换行。"}
+            # 临时文件写完再替换，保存中断时保留上次的完整配置。
+            temp = self._profile.with_suffix(".tmp")
             try:
-                self._vault.set_password(SERVICE, self._planner.base, key)
+                temp.write_text(json.dumps({"base": endpoint, "model": model}), encoding="utf-8")
+                temp.replace(self._profile)
+            except OSError:
+                return {"error": "无法保存模型配置，请检查本地目录权限"}
+            try:
+                if value or self._key_source != "macOS 钥匙串":
+                    self._vault.set_password(SERVICE, endpoint, key)
                 persisted = True
             except Exception:
-                # 系统拒绝写入时仅更新内存。异常信息和密钥均不进入日志或会话。
                 persisted = False
-            self._planner.key = key
+            self._planner.base, self._planner.model, self._planner.key = endpoint, model, key
             self._key_source = "macOS 钥匙串" if persisted else "仅本次运行"
             return {"persisted": persisted}
 
@@ -72,7 +110,7 @@ class Desktop:
         return dict(
             model=self._planner.model,
             keySource=self._key_source,
-            host=urlsplit(self._planner.base).hostname,
+            base=self._planner.base,
             configured=bool(self._planner.key),
             plugins=self._registry.entries,
             settings=self._db.enabled(),

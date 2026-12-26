@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import webview
 
-from app import Desktop, create
+from app import DATA, Desktop, create
 from core.contracts import Plan, ToolCall
 from core.store import Store
 from tests.smoke import sample
@@ -55,6 +55,14 @@ def check(window, errors):
             js("document.querySelector('header button').click()")
             until("!!document.querySelector('#api-key')")
             assert js("document.querySelector('#api-key').type") == "password"
+            for field, value in [
+                ("llm-base", "https://other.invalid/v1/"),
+                ("llm-model", "other-model"),
+            ]:
+                js(
+                    f"document.getElementById('{field}').value='{value}'; document.getElementById('{field}').dispatchEvent(new Event('input'))"
+                )
+            until("document.querySelector('.key-actions button[type=submit]').disabled")
             js(
                 "const input = document.querySelector('#api-key'); input.value='desktop-test-key'; input.dispatchEvent(new Event('input'))"
             )
@@ -64,6 +72,8 @@ def check(window, errors):
             js("document.querySelector('footer button:last-child').click()")
             until("!!document.querySelector('#api-key')")
             assert js("document.querySelector('#api-key').value") == ""
+            assert js("document.querySelector('#llm-base').value") == "https://other.invalid/v1"
+            assert js("document.querySelector('#llm-model').value") == "other-model"
             js("document.querySelector('.dialog button').click()")
         until("!!document.querySelector('header b.ok')")
         print(js("document.body.innerText"))
@@ -126,7 +136,7 @@ def check(window, errors):
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
         if "--live" in sys.argv:
-            api = Demo(Path(tmp))
+            api = Demo(Path(tmp), profile_dir=DATA)
         else:
             vault = Mock()
             vault.get_password.return_value = None

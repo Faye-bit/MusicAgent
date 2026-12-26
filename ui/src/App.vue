@@ -59,14 +59,18 @@ type Info = {
   model: string
   configured: boolean
   keySource: string
-  host: string
+  base: string
   sessions: { id: string; title: string }[]
   plugins: Plugin[]
   settings: Record<string, boolean>
 }
 interface Bridge {
   info(): Promise<Info>
-  save_api_key(value: string): Promise<{ error?: string; persisted?: boolean }>
+  save_model(
+    address: string,
+    model: string,
+    value: string,
+  ): Promise<{ error?: string; persisted?: boolean }>
   state(session: string): Promise<{ tasks: Task[]; active: string }>
   toggle(id: string, enabled: boolean): Promise<void>
   choose(session: string): Promise<{ items: AudioFile[]; error?: string }>
@@ -98,16 +102,27 @@ const prompt = ref(''),
   playing = ref(''),
   position = ref(0)
 // 密钥输入仅用于本次提交，不写入浏览器存储。切换面板时清空。
+const address = ref('')
+const modelName = ref('')
 const apiKey = ref('')
 const reveal = ref(false)
 const saving = ref(false)
 const keyError = ref('')
 const keyInput = ref<HTMLInputElement>()
-const importCurrent = computed(
+// 只有同一服务能沿用现有密钥，后端保存时还会独立检查地址。
+const sameService = computed(
   () =>
-    !apiKey.value &&
-    info.value?.configured &&
-    info.value.keySource !== 'macOS 钥匙串',
+    address.value
+      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/chat\/completions$/, '') === info.value?.base,
+)
+const canReuse = computed(() => sameService.value && info.value?.configured)
+const canSave = computed(
+  () =>
+    address.value.trim() &&
+    modelName.value.trim() &&
+    (apiKey.value.trim() || (canReuse.value && !apiKey.value)),
 )
 function closePanel() {
   if (saving.value) return
@@ -117,16 +132,23 @@ function closePanel() {
   panel.value = ''
 }
 async function configure() {
+  if (!info.value) return
+  address.value = info.value.base
+  modelName.value = info.value.model
   panel.value = '模型配置'
   await nextTick()
   keyInput.value?.focus()
 }
-async function saveKey() {
-  if (saving.value) return
+async function saveModel() {
+  if (saving.value || !canSave.value) return
   saving.value = true
   keyError.value = ''
   try {
-    const result = await bridge().save_api_key(apiKey.value)
+    const result = await bridge().save_model(
+      address.value,
+      modelName.value,
+      apiKey.value,
+    )
     if (result.error) {
       keyError.value = result.error
       return
@@ -134,13 +156,14 @@ async function saveKey() {
     apiKey.value = ''
     reveal.value = false
     await load()
+    address.value = info.value?.base ?? address.value
     if (!result.persisted) {
       keyError.value =
-        '无法写入钥匙串。新密钥仅本次运行有效，重启后将重新读取原有配置。'
+        '地址和模型已保存。无法写入钥匙串，新密钥仅本次运行有效。'
       return
     }
     panel.value = ''
-    notify('API Key 已保存到 macOS 钥匙串')
+    notify('模型配置已保存')
   } catch {
     keyError.value = '未能确认保存结果，请重试。'
   } finally {
@@ -555,14 +578,36 @@ onMounted(() => {
         </div>
         <p>插件与应用共享本机权限，请仅启用可信插件。</p>
       </template>
-      <form v-else-if="info" class="key-form" @submit.prevent="saveKey">
-        <div class="row">
-          <strong>{{ info.model }}</strong
-          ><small>{{ info.host }}</small>
+      <form v-else-if="info" class="key-form" @submit.prevent="saveModel">
+        <label for="llm-base">服务地址（Base URL）</label>
+        <div class="key-field">
+          <input
+            id="llm-base"
+            v-model="address"
+            :disabled="saving"
+            required
+            placeholder="https://api.example.com/v1"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+        <label for="llm-model">模型名称</label>
+        <div class="key-field">
+          <input
+            id="llm-model"
+            v-model="modelName"
+            :disabled="saving"
+            required
+            placeholder="服务商提供的模型 ID"
+            autocomplete="off"
+            spellcheck="false"
+          />
         </div>
         <div class="row">
           <label for="api-key">API Key</label>
-          <small>{{ info.keySource }}</small>
+          <small>{{
+            sameService ? info.keySource : '请填写新服务的密钥'
+          }}</small>
         </div>
         <div class="key-field">
           <input
@@ -575,9 +620,7 @@ onMounted(() => {
             autocorrect="off"
             spellcheck="false"
             :disabled="saving"
-            :placeholder="
-              info.configured ? '输入新密钥以替换当前密钥' : '粘贴 API Key'
-            "
+            :placeholder="canReuse ? '留空沿用当前密钥' : '粘贴 API Key'"
           />
           <button
             type="button"
@@ -589,18 +632,20 @@ onMounted(() => {
         </div>
         <p v-if="keyError" class="key-error" role="alert">{{ keyError }}</p>
         <p>
-          规划时会向模型服务发送对话、工具说明和音频属性，可能产生费用。音频留在本机。
+          支持 OpenAI 兼容的 Chat Completions
+          接口。对话、工具说明和音频属性会发送给所选服务，可能产生费用。
         </p>
         <div class="key-actions">
           <button type="button" :disabled="saving" @click="closePanel">
             取消
           </button>
-          <button
-            type="submit"
-            :disabled="saving || (!apiKey.trim() && !importCurrent)"
-          >
+          <button type="submit" :disabled="saving || !canSave">
             <LoaderCircle v-if="saving" class="spin" />
-            {{ importCurrent ? '将当前密钥存入钥匙串' : '保存' }}
+            {{
+              canReuse && !apiKey && info.keySource !== 'macOS 钥匙串'
+                ? '保存并将密钥存入钥匙串'
+                : '保存'
+            }}
           </button>
         </div>
       </form>

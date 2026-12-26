@@ -19,6 +19,23 @@ inputs 引用已有音频 id，或本次计划前面步骤的 step_1.audio、ste
 不能编造文件、执行结果或工具。不能擅自改变用户要求的时间范围。"""
 
 
+def service_base(value: str) -> str:
+    """统一基础地址，允许直接粘贴完整的 Chat Completions 端点。"""
+    value = value.strip().rstrip("/")
+    if any(c.isspace() or c in "?#@\\" for c in value):
+        raise ValueError("服务地址不能包含空格、凭据、查询参数或片段")
+    try:
+        url = httpx.URL(value)
+    except (httpx.InvalidURL, ValueError) as exc:
+        raise ValueError("请填写有效的服务地址") from exc
+    if not url.host or url.port == 0 or (url.port and url.port > 65535):
+        raise ValueError("请填写完整的服务地址和有效端口")
+    local = url.host in {"localhost", "127.0.0.1", "::1"}
+    if url.scheme != "https" and not (local and url.scheme == "http"):
+        raise ValueError("远程服务请使用 HTTPS，本机服务可使用 HTTP")
+    return str(url).rstrip("/").removesuffix("/chat/completions").rstrip("/")
+
+
 class Planner:
     def __init__(self, config):
         self.model = config.get("DEEPSEEK_MODEL") or "deepseek-flash"
@@ -28,8 +45,7 @@ class Planner:
     def __call__(self, context):
         if not self.key:
             raise RuntimeError("请在「模型配置」中填写 API Key")
-        if not self.base.startswith("https://"):
-            raise RuntimeError("模型服务地址必须使用 HTTPS")
+        base = service_base(self.base)
         payload = dict(
             model=self.model,
             response_format={"type": "json_object"},
@@ -38,11 +54,11 @@ class Planner:
                 {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
             ],
         )
-        if httpx.URL(self.base).host == "api.deepseek.com":
+        if httpx.URL(base).host == "api.deepseek.com":
             payload["thinking"] = {"type": "disabled"}
         try:
             response = httpx.post(
-                self.base + "/chat/completions",
+                base + "/chat/completions",
                 json=payload,
                 timeout=45,
                 headers={"Authorization": "Bearer " + self.key},
