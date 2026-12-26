@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import PluginSettings, { type Page } from './PluginSettings.vue'
-import SeekBar from './SeekBar.vue'
+import PlayerView from './PlayerView.vue'
 import { ref, computed, nextTick, onMounted } from 'vue'
 import {
   AudioLines,
@@ -14,7 +14,6 @@ import {
   Scissors,
   ChartNoAxesColumn,
   Repeat2,
-  Play,
   Square,
   Download,
   Check,
@@ -57,8 +56,7 @@ type Plugin = {
   error: string
   enabled: boolean
   tools: string[]
-  player: boolean
-  configurable: boolean
+  capabilities: string[]
   network: boolean
   paid: boolean
 }
@@ -77,8 +75,8 @@ type Approval = {
 }
 type Info = {
   extendedImports: boolean
-  player: string
-  players: string[]
+  selection:Record<string,string>
+  playerHtml:string
   model: string
   configured: boolean
   keySource: string
@@ -102,7 +100,7 @@ interface Bridge {
     id: string,
     values: Page['values'],
   ): Promise<{ error?: string; temporary?: boolean }>
-  select_player(id: string): Promise<string>
+  select_provider(kind:string,id: string): Promise<string>
   decide(token: string, allow: boolean): Promise<void>
   toggle(id: string, enabled: boolean): Promise<void>
   choose(session: string): Promise<{ items: AudioFile[]; error?: string }>
@@ -129,8 +127,13 @@ const editing = ref<{ plugin: Plugin; page: Page }>()
 async function settings(plugin: Plugin) {
   editing.value = { plugin, page: await bridge().plugin_page(plugin.id) }
 }
-async function selectPlayer(event: Event) {
-  const message = await bridge().select_player(
+const slots = [{kind:'playback',label:'播放引擎'},{kind:'player_ui',label:'播放界面'}]
+const labels:Record<string,string>={tools:'工具',settings:'设置',playback:'播放引擎',player_ui:'播放界面'}
+function candidates(kind:string){
+  return info.value?.plugins.filter(p=>p.enabled && !p.error && p.capabilities.includes(kind)) ?? []
+}
+async function selectProvider(kind:string,event: Event) {
+  const message = await bridge().select_provider(kind,
     (event.target as HTMLSelectElement).value,
   )
   await readPosition()
@@ -349,6 +352,11 @@ async function play(id: string, seconds?: number) {
   await bridge().play(session.value, target, seconds ?? 0)
   if (version === revision) await readPosition()
 }
+function view(a:AudioFile,compact=false){
+  return {html:info.value?.playerHtml??'',enabled:!!info.value?.selection.playback,
+    name:a.name,format:a.format,rate:a.metadata.sample_rate_hz,duration:a.metadata.duration_seconds,
+    playing:playing.value===a.id,position:playing.value===a.id?position.value:0,compact}
+}
 function sources(t: Task) {
   return t.selected
     .map((id) => tasks.value.flatMap((x) => x.files).find((x) => x.id === id))
@@ -438,24 +446,11 @@ onMounted(() => {
       <article v-for="t in tasks" :key="t.id">
         <div class="question">{{ t.prompt }}</div>
         <div class="sources">
-          <button
-            v-for="a in sources(t)"
-            @click="a.type === 'audio' ? play(a.id) : reuse(a)"
-          >
-            <component
-              :is="a.type !== 'audio' ? Plus : playing === a.id ? Square : Play"
-            />{{ a.name }}
-          </button>
+          <template v-for="a in sources(t)" :key="a.id">
+            <div class="source-player" v-if="a.type==='audio'"><PlayerView v-bind="view(a,true)" @command="play(a.id,$event)" /></div>
+            <button v-else @click="reuse(a)"><Plus/>{{a.name}}</button>
+          </template>
         </div>
-        <template v-for="a in sources(t)">
-          <SeekBar
-            class="source-seek"
-            v-if="playing === a.id"
-            :duration="a.metadata.duration_seconds"
-            :position="playing === a.id ? position : 0"
-            @seek="play(a.id, $event)"
-          />
-        </template>
         <div class="answer">
           <i><AudioLines /></i>
           <div class="response">
@@ -514,23 +509,7 @@ onMounted(() => {
               </button>
             </div>
             <div v-for="a in outputs(t).slice(-1)" class="output">
-              <button class="listen" @click="play(a.id)" title="试听或停止">
-                <component
-                  :is="playing === a.id ? Square : Play"
-                  fill="currentColor"
-                />
-              </button>
-              <div>
-                <span>{{ a.name }}</span><small
-                  >{{ a.format.toUpperCase() }} ·
-                  {{ a.metadata.sample_rate_hz }} Hz</small
-                >
-                <SeekBar
-                  :duration="a.metadata.duration_seconds"
-                  :position="playing === a.id ? position : 0"
-                  @seek="play(a.id, $event)"
-                />
-              </div>
+              <PlayerView v-bind="view(a)" :key="a.id" @command="play(a.id,$event)" />
               <button title="作为下一次输入" @click="reuse(a)"><Plus /></button>
               <button
                 title="另存为"
@@ -545,11 +524,8 @@ onMounted(() => {
               <summary>中间文件</summary>
               <template v-for="a in outputs(t).slice(0, -1)" :key="a.id"
                 ><div class="step">
-                  <button @click="play(a.id)">
-                    <component :is="playing === a.id ? Square : Play" />{{
-                      a.name
-                    }}</button
-                  ><button @click="reuse(a)"><Plus /></button
+                  <PlayerView v-bind="view(a,true)" @command="play(a.id,$event)" />
+                  <button @click="reuse(a)"><Plus /></button
                   ><button
                     title="另存为"
                     @click="
@@ -559,12 +535,6 @@ onMounted(() => {
                     <Download />
                   </button>
                 </div>
-                <SeekBar
-                  v-if="playing === a.id"
-                  :duration="a.metadata.duration_seconds"
-                  :position="playing === a.id ? position : 0"
-                  @seek="play(a.id, $event)"
-                />
               </template>
             </details>
           </div>
@@ -662,21 +632,11 @@ onMounted(() => {
         @saved="saved"
       />
       <template v-else-if="panel === '插件管理'">
-        <div class="row">
-          <label for="player-chooser">默认播放器</label>
-          <select
-            id="player-chooser"
-            :value="info?.player"
-            @change="selectPlayer"
-          >
-            <option
-              v-for="player in info?.plugins.filter((p) =>
-                info?.players.includes(p.id),
-              )"
-              :value="player.id"
-            >
-              {{ player.name }}
-            </option>
+        <div v-for="slot in slots" :key="slot.kind" class="row">
+          <label :for="slot.kind">{{slot.label}}</label>
+          <select :id="slot.kind" :value="info?.selection[slot.kind]" :disabled="!candidates(slot.kind).length" @change="selectProvider(slot.kind,$event)">
+            <option v-if="!candidates(slot.kind).length" value="">未启用</option>
+            <option v-for="p in candidates(slot.kind)" :value="p.id">{{p.name}}</option>
           </select>
         </div>
         <div v-for="p in info?.plugins" class="plugin">
@@ -686,14 +646,14 @@ onMounted(() => {
             >
             <div class="plugin-actions">
               <button
-                v-if="p.configurable && p.enabled && !p.error"
+                v-if="p.capabilities.includes('settings') && p.enabled && !p.error"
                 :data-plugin="p.id"
                 @click="settings(p)"
               >
                 设置
               </button>
               <button
-                v-if="p.id !== 'player'"
+
                 :aria-label="p.name"
                 role="switch"
                 :aria-checked="info?.settings[p.id] ?? p.enabled"
@@ -705,16 +665,10 @@ onMounted(() => {
           </div>
           <p>
             {{
-              p.error ||
-              (p.enabled
-                ? p.player
-                  ? p.id === info?.player
-                    ? '使用中'
-                    : '可选播放器'
-                  : p.tools.join(' · ')
-                : '未启用')
+              p.error || p.capabilities.map(kind=>labels[kind]).join(' · ')
             }}{{ p.network ? ' · 联网' : '' }}{{ p.paid ? ' · 付费' : '' }}
           </p>
+          <small v-if="p.enabled && p.tools.length">{{p.tools.join(' · ')}}</small>
           <p v-if="(info?.settings[p.id] ?? p.enabled) !== p.enabled">
             重启后生效
           </p>

@@ -25,9 +25,16 @@
       "key": "mode",
       "label": "分析模式",
       "type": "select",
-      "options": ["简要", "详细"],
+      "options": [
+        "简要",
+        "详细"
+      ],
       "default": "简要",
       "required": true
     }
+  ],
+  "capabilities": [
+    "tools",
+    "settings"
   ]
 }

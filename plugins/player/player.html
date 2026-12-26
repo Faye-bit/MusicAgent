@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px -apple-system,sans-serif;color:#252639}
+main{display:flex;align-items:center;gap:12px;padding:5px 3px}
+button{display:grid;place-items:center;flex:none;border:0;background:linear-gradient(140deg,#7889ff,#6045d9);width:36px;height:36px;border-radius:50%;cursor:pointer}
+button:hover{background:#5147cb}
+button:before{content:'';border-left:12px solid white;border-top:8px solid transparent;border-bottom:8px solid transparent;margin-left:3px}
+button.active:before{border:0;border-radius:2px;width:12px;height:12px;background:white;margin:0}
+section{min-width:0;flex:1}
+strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-weight:500}
+small,label{color:#74758a;font-size:12px}
+small{display:block;margin-top:4px}
+label{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums;margin-top:3px}
+input{min-width:0;flex:1;margin:0;height:20px;accent-color:#5956df;cursor:pointer}
+.compact{background:#f5f5fa;border-radius:10px;padding:6px 10px}
+.compact button{width:26px;height:26px}
+.compact small,.compact:not(.playing) label{display:none}
+</style>
+<main>
+<button aria-label="播放"></button>
+<section><strong></strong><small></small>
+<label><span></span><input aria-label="播放进度" type="range" min="0" step="any"><span></span></label>
+</section></main>
+<script>
+const main=document.querySelector('main'),button=document.querySelector('button'),slider=document.querySelector('input')
+const [current,total]=document.querySelectorAll('span')
+const send=data=>parent.postMessage(data,'*')
+const clock=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')
+let dragging=false
+button.onclick=()=>send({type:'toggle'})
+slider.oninput=()=>{dragging=true;current.textContent=clock(slider.valueAsNumber)}
+slider.onchange=()=>{dragging=false;send({type:'seek',seconds:slider.valueAsNumber})}
+slider.onblur=slider.onpointercancel=()=>{dragging=false}
+window.onmessage=e=>{
+  if(e.source!==parent||e.data?.type!=='state')return
+  const s=e.data
+  main.className=(s.compact?'compact ':'')+(s.playing?'playing':'')
+  button.classList.toggle('active',s.playing)
+  button.setAttribute('aria-label',s.playing?'停止':'播放')
+  document.querySelector('strong').textContent=s.name
+  document.querySelector('small').textContent=s.format.toUpperCase()+' · '+s.rate+' Hz'
+  slider.max=s.duration
+  total.textContent=clock(s.duration)
+  if(!dragging){slider.value=s.position;current.textContent=clock(s.position)}
+  send({type:'resize',height:main.offsetHeight})
+}
+</script></html>

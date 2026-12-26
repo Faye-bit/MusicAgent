@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -11,65 +12,97 @@ from .contracts import ToolResult, ToolSpec, inspect_audio
 from .preferences import Manifest, Preferences, SettingsRequired
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILTINS = {"audio", "tempo", "player", "loop_player"}
+
+@dataclass
+class Plugin:
+    """插件编号是唯一身份。所有能力一起加载、一起停用，共享一份配置。"""
+    manifest: Manifest
+    capabilities: dict
 
 
 class Registry:
-    def __init__(self, enabled, directory=ROOT / "plugins", preferences=None):
-        self.tools = {}
-        self.players = {}
-        self.entries = []
-        self.manifests = {}
-        self.directory = directory
-        self.preferences = preferences or Preferences()
+    def __init__(self, enabled, directory=ROOT/"plugins", preferences=None):
+        self.loaded={}
+        self.entries=[]
+        self.directory=directory
+        self.preferences=preferences or Preferences()
+        # 默认启用名单由发行包维护，不能让新插件自行声明为受信任。
+        defaults=json.loads((ROOT/"plugins/defaults.json").read_text()) if directory==ROOT/"plugins" else {}
+        self.preferred=defaults.get("preferred",{})
         for manifest in sorted(directory.glob("*/plugin.json")):
-            key = manifest.parent.name
-            active = key == "player" or enabled.get(key, key in BUILTINS)
-            row = dict(id=key, name=key, enabled=active, version="—", error="", tools=[])
+            key=manifest.parent.name
+            active=enabled.get(key,key in defaults.get("enabled",[]))
+            row=dict(id=key,name=key,enabled=active,version="—",error="",tools=[],capabilities=[])
             self.entries.append(row)
             try:
-                meta = Manifest.model_validate_json(manifest.read_text())
-                if meta.id != key:
+                meta=Manifest.model_validate_json(manifest.read_text())
+                if meta.id!=key:
                     raise ValueError("插件编号必须和目录一致")
-                row.update(
-                    name=meta.name,
-                    version=meta.version,
-                    network=meta.network,
-                    paid=meta.paid,
-                    player=meta.player,
-                    configurable=bool(meta.settings or meta.custom),
-                )
+                row.update(name=meta.name,version=meta.version,network=meta.network,
+                    paid=meta.paid,capabilities=meta.capabilities)
                 if not active:
                     continue
-                if meta.custom and not manifest.with_name("settings.html").is_file():
-                    raise ValueError("找不到设置页面")
-                spec = importlib.util.spec_from_file_location(key, manifest.with_name("main.py"))
-                module = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(module)
-                pending = {}
-                for tool in getattr(module, "TOOLS", []):
-                    if (
-                        not isinstance(tool, ToolSpec)
-                        or not tool.name.startswith(key + ".")
-                        or tool.name in pending
-                        or not callable(module.run)
-                    ):
-                        raise ValueError("工具声明冲突或缺少入口")
-                    pending[tool.name] = (tool, module.run, meta.version)
-                if meta.player:
-                    if not callable(getattr(module, "create_player", None)):
-                        raise ValueError("缺少播放器入口")
-                    self.players[key] = module.create_player
-                elif not pending:
-                    raise ValueError("没有声明可用工具")
-                # 检查全部通过后才登记，避免加载失败时留下半个插件。
-                self.manifests[key] = meta
-                row["tools"] = [item[0].title for item in pending.values()]
-                self.tools.update(pending)
+                plugin=self._load(meta,manifest.parent)
+                row["capabilities"]=list(plugin.capabilities)
+                row["tools"]=[item[0].title for item in plugin.capabilities.get("tools",{}).values()]
+                self.loaded[key]=plugin
             except ImportError as exc:
-                row["error"] = f"缺少依赖 {exc.name}"
+                row["error"]=f"缺少依赖 {exc.name}"
             except Exception as exc:
-                row["error"] = str(exc) if type(exc) is ValueError else "清单或插件入口无效"
+                row["error"]=str(exc) if type(exc) is ValueError else "清单或插件入口无效"
+        # 工具调用使用按名称构建的索引，启停与设置仍只认插件编号。
+        self.tools={name:item for group in self.providers("tools").values() for name,item in group.items()}
+
+    @staticmethod
+    def _load(meta,folder):
+        caps={}
+        if "tools" in meta.capabilities or "playback" in meta.capabilities:
+            spec=importlib.util.spec_from_file_location(meta.id,folder/"main.py")
+            module=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            # 旧版允许播放器顺便提供工具。显式声明时只接受列出的能力。
+            legacy="capabilities" not in meta.model_fields_set
+            if "tools" in meta.capabilities or (legacy and getattr(module,"TOOLS",None)):
+                tools={}
+                for tool in getattr(module,"TOOLS",[]):
+                    if (not isinstance(tool,ToolSpec) or not tool.name.startswith(meta.id+".")
+                        or tool.name in tools or not callable(getattr(module,"run",None))):
+                        raise ValueError("工具声明冲突或缺少入口")
+                    tools[tool.name]=(tool,module.run,meta.version)
+                if not tools:
+                    raise ValueError("没有声明可用工具")
+                caps["tools"]=tools
+            if "playback" in meta.capabilities:
+                if not callable(getattr(module,"create_player",None)):
+                    raise ValueError("缺少播放器入口")
+                caps["playback"]=module.create_player
+        # 纯界面插件无需 Python 入口，页面内容只从插件目录的固定文件读取。
+        for kind,filename in [("settings","settings.html"),("player_ui","player.html")]:
+            if kind not in meta.capabilities:
+                continue
+            if kind=="settings" and not meta.custom:
+                caps[kind]=""
+                continue
+            path=folder/filename
+            if not path.is_file() or path.is_symlink() or not (html:=path.read_text().strip()):
+                raise ValueError("缺少有效的 "+filename)
+            caps[kind]=html
+        return Plugin(meta,caps)
+
+    @property
+    def manifests(self):
+        return {key:p.manifest for key,p in self.loaded.items()}
+
+    def providers(self,kind):
+        return {key:p.capabilities[kind] for key,p in self.loaded.items() if kind in p.capabilities}
+
+    def resolve(self,kind,requested):
+        """先尊重用户选择，再找发行包推荐项，最后按目录顺序取首个可用项。"""
+        candidates=self.providers(kind)
+        for key in (requested,self.preferred.get(kind)):
+            if key in candidates:
+                return key
+        return next(iter(candidates),"")
 
     def imports(self):
         # 用户只能选择已启用工具能接收的格式。自定义类型声明扩展名后也能导入。

@@ -15,5 +15,9 @@
       "default": 90,
       "required": true
     }
+  ],
+  "capabilities": [
+    "tools",
+    "settings"
   ]
 }

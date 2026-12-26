@@ -76,11 +76,21 @@ class Manifest(Record):
     cost: str = "费用未知"
     settings: list[Option] = []
     custom: bool = False
+    capabilities: list[Literal["tools","settings","playback","player_ui"]] = []
+    # 兼容旧清单。新插件应显式列出提供的能力。
     player: bool = False
 
     @model_validator(mode="after")
     def validate_fields(self):
-        if (self.network or self.paid) and (not self.provider.strip() or self.player):
+        if "capabilities" not in self.model_fields_set:
+            self.capabilities=["playback" if self.player else "tools"]
+            if self.custom or self.settings:
+                self.capabilities.append("settings")
+        if not self.capabilities or len(set(self.capabilities))!=len(self.capabilities):
+            raise ValueError("能力列表为空或重复")
+        if (self.custom or self.settings) and "settings" not in self.capabilities:
+            raise ValueError("配置字段需要声明设置能力")
+        if (self.network or self.paid) and (not self.provider.strip() or "playback" in self.capabilities or "tools" not in self.capabilities):
             raise ValueError("联网或付费能力须声明服务商，仅用于工具")
         if len({o.key for o in self.settings}) != len(self.settings):
             raise ValueError("配置字段重复")

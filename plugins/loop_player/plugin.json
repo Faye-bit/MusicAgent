@@ -5,7 +5,6 @@
   "api": 2,
   "network": false,
   "paid": false,
-  "player": true,
   "custom": true,
   "settings": [
     {
@@ -24,5 +23,10 @@
       "default": true,
       "required": true
     }
+  ],
+  "capabilities": [
+    "playback",
+    "player_ui",
+    "settings"
   ]
 }

@@ -5,5 +5,8 @@
   "api": 2,
   "network": false,
   "paid": false,
-  "player": true
+  "capabilities": [
+    "playback",
+    "player_ui"
+  ]
 }

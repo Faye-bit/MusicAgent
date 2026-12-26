@@ -58,9 +58,12 @@ class Desktop:
         self._preferences = Preferences(base / "plugins", self._vault)
         self._registry = Registry(self._db.enabled(), preferences=self._preferences)
         self._approval = Approval()
-        self._player_file = base / "player.txt"
-        choice = self._player_file.read_text().strip() if self._player_file.is_file() else "player"
-        self._player_id = choice if choice in self._registry.players else "player"
+        # 一个能力可以有多个实现。播放引擎与界面分别选择，旧版本的偏好仍然有效。
+        self._selection_files={"playback":base/"player.txt","player_ui":base/"player-ui.txt"}
+        self._selection={}
+        for kind,path in self._selection_files.items():
+            choice=path.read_text().strip() if path.is_file() else ""
+            self._selection[kind]=self._registry.resolve(kind,choice)
         self._key_source = "环境配置" if self._planner.key else "未配置"
         try:
             saved = self._planner.base and self._vault.get_password(SERVICE, self._planner.base)
@@ -120,8 +123,8 @@ class Desktop:
             base=self._planner.base,
             configured=bool(self._planner.key),
             plugins=self._registry.entries,
-            player=self._player_id,
-            players=list(self._registry.players),
+            selection=dict(self._selection),
+            playerHtml=self._registry.providers("player_ui").get(self._selection["player_ui"],""),
             extendedImports=len(self._registry.imports()) > 3,
             settings=self._db.enabled(),
             sessions=self._db.sessions(),
@@ -147,9 +150,7 @@ class Desktop:
     def plugin_page(self, key):
         # 不接受页面传入文件名；只从已启用插件的固定位置读取。
         meta = self._registry.manifests[key]
-        html = ""
-        if meta.custom:
-            html = (self._registry.directory / key / "settings.html").read_text()
+        html=self._registry.providers("settings")[key]
         return dict(
             fields=[f.model_dump() for f in meta.settings],
             values=self._preferences.page(meta),
@@ -157,6 +158,8 @@ class Desktop:
         )
 
     def save_plugin(self, key, values):
+        if key not in self._registry.providers("settings"):
+            return {"error":"插件没有设置能力"}
         try:
             temporary = self._preferences.save(self._registry.manifests[key], values)
             return {"temporary": temporary}
@@ -165,18 +168,22 @@ class Desktop:
         except Exception:
             return {"error": "未能保存插件设置"}
 
-    def select_player(self, key):
-        if key not in self._registry.players:
-            return "该播放器不可用"
+    def select_provider(self,kind,key):
+        if kind not in self._selection_files or key not in self._registry.providers(kind):
+            return "所选能力不可用"
         with self._audio_lock:
-            self._stop_audio()
-            self._player_file.write_text(key)
-            self._player_id = key
+            if self._selection[kind]==key:
+                return ""
+            # 切换外观无需重启正在播放的引擎。
+            if kind=="playback":
+                self._stop_audio()
+            self._selection_files[kind].write_text(key)
+            self._selection[kind]=key
         return ""
 
-    def toggle(self, key, enabled):
-        if key != "player" and key in [p["id"] for p in self._registry.entries]:
-            self._db.toggle(key, bool(enabled))
+    def toggle(self,key,enabled):
+        if any(row["id"]==key for row in self._registry.entries):
+            self._db.toggle(key,bool(enabled))
 
     def choose(self, session):
         formats = self._registry.imports()
@@ -300,15 +307,17 @@ class Desktop:
             self._stop_audio()
             if key:
                 path, _ = self._find(session, key)
-                meta = self._registry.manifests[self._player_id]
-                settings = self._preferences.snapshot(meta)
-                self._player = self._registry.players[self._player_id](settings)
+                provider=self._registry.loaded.get(self._selection["playback"])
+                if provider is None:
+                    raise ValueError("请先启用播放引擎")
                 try:
+                    settings=self._preferences.snapshot(provider.manifest)
+                    self._player=provider.capabilities["playback"](settings)
                     self._player.start(path, seconds)
                     self._playing = key
                 except Exception:
                     self._stop_audio()
-                    raise ValueError("播放器启动失败，请检查设置或切换为标准播放器") from None
+                    raise ValueError("播放器启动失败，请检查设置或切换播放引擎") from None
 
     def export(self, session, key):
         path, name = self._find(session, key)

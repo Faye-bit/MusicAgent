@@ -16,6 +16,30 @@ from tests.smoke import sample
 
 
 class Demo(Desktop):
+    def info(self):
+        data=super().info()
+        # 仅给测试用的页面副本追加操作脚本。生产页面没有测试消息入口。
+        data["playerHtml"]+="""
+        <script>
+        addEventListener('message',e=>{
+          const slider=document.querySelector('input')
+          if(e.data.type==='state'){
+            parent.postMessage({report:true,seconds:slider.valueAsNumber,playing:e.data.playing,
+              alternate:!!document.querySelector('#forward'),format:e.data.format},'*')
+          }
+          if(e.data.type==='test'){
+            if(e.data.op==='toggle')document.querySelector('button').click()
+            if(e.data.op==='forward')document.querySelector('#forward').click()
+            if(e.data.op==='seek'){
+              slider.value=e.data.seconds
+              slider.dispatchEvent(new Event('input'))
+              slider.dispatchEvent(new Event('change'))
+            }
+          }
+        })
+        </script>"""
+        return data
+
     def plugin_page(self, key):
         page = super().plugin_page(key)
         if key == "loop_player":
@@ -94,45 +118,46 @@ def check(window, errors):
             assert js("document.querySelector('#llm-model').value") == "other-model"
             js("document.querySelector('.dialog button').click()")
         until("!!document.querySelector('header b.ok')")
-        print(js("document.body.innerText"))
+        js("""window.addEventListener('message', e=>{
+          if(!e.data?.report)return
+          for(const f of document.querySelectorAll('.player-view')){
+            if(f.contentWindow===e.source)f.report=e.data
+          }
+        })""")
         js("document.querySelector('.actions button').click()")
         until("!!document.querySelector('.chips')")
         js("document.querySelector('.examples button').click()")
         until("!document.querySelector('.send').disabled")
         js("document.querySelector('.send').click()")
-        until(
-            "document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')"
-        )
-        print(js("document.body.innerText"))
-        assert "0:30" in js("document.querySelector('.output').innerText")
-        js("document.querySelector('.listen').click()")
-        until("!!document.querySelector('.listen rect')")
-        slider = "document.querySelector('.output input[type=range]')"
-        until(f"{slider}.valueAsNumber > 0.2")
-        # 拖动预览期间播放器继续计时，松手后应从所选位置继续。
-        js(f"const bar = {slider}; bar.value = 12; bar.dispatchEvent(new Event('input'))")
-        time.sleep(0.4)
-        assert js(f"{slider}.valueAsNumber") == 12
-        js(f"{slider}.dispatchEvent(new Event('change'))")
-        until(f"{slider}.valueAsNumber > 12.1")
-        js("document.querySelector('.listen').click()")
-        until("!document.querySelector('.listen rect')")
-        until(f"{slider}.valueAsNumber === 0")
-        # 从末尾前一秒直接试听，播放结束后自动复位。
-        js(
-            f"{slider}.value = Number({slider}.max) - 1; {slider}.dispatchEvent(new Event('change'))"
-        )
-        until(f"{slider}.valueAsNumber > 20")
-        until(f"{slider}.valueAsNumber === 0 && !document.querySelector('.listen rect')")
+        def command(op,seconds=0,area=".output"):
+            js(f"document.querySelector('{area} iframe').contentWindow.postMessage({{type:'test',op:'{op}',seconds:{seconds}}},'*')")
+        def switch(slot,plugin):
+            js(f"const s=document.getElementById('{slot}');s.value='{plugin}';s.dispatchEvent(new Event('change'))")
+        output="document.querySelector('.output iframe')?.report"
+        until(f"{output}?.format==='mp3'")
+        command('toggle')
+        until(f"{output}.seconds>0.2")
+        command('seek',12)
+        until(f"{output}.seconds>12.1")
+        # 播放途中切到另一插件的界面，保持原引擎的进度。
+        js("document.querySelector('footer button').click()")
+        until("!!document.querySelector('#player_ui')")
+        switch("player_ui","loop_player")
+        until(f"{output}?.alternate && {output}.seconds>12")
+        js("document.querySelector('.dialog button').click()")
+        command("forward")
+        until(f"{output}.seconds>=17")
+        command("seek",29)
+        until(f"{output}.seconds>=29")
+        until(f"!{output}.playing && {output}.seconds===0")
         js("document.querySelector('.output + details summary').click()")
-        js("document.querySelector('.output + details .step button').click()")
-        until("!!document.querySelector('details .seek')")
-        js("document.querySelector('.sources button').click()")
-        until("!!document.querySelector('.source-seek input')")
-        js("document.querySelector('.listen').click()")
-        until("!document.querySelector('.source-seek') && !!document.querySelector('.listen rect')")
-        js("document.querySelector('.listen').click()")
-        until("!document.querySelector('.listen rect')")
+        until("!!document.querySelector('details iframe')?.report")
+        command("toggle",area="details")
+        until("document.querySelector('details iframe').report.playing")
+        command("toggle",area=".sources")
+        until("document.querySelector('.sources iframe').report.playing")
+        command("toggle",area=".sources")
+        until("!document.querySelector('.sources iframe').report.playing")
         js("document.querySelector('footer button').click()")
         until("!!document.querySelector('[role=switch]')")
         js("document.querySelector('[data-plugin=tempo]').click()")
@@ -143,21 +168,20 @@ def check(window, errors):
         js("document.querySelector('.key-actions button[type=submit]').click()")
         until("!document.querySelector('.shade')")
         js("document.querySelector('footer button').click()")
-        until("!!document.querySelector('#player-chooser')")
-        js(
-            "const select=document.querySelector('#player-chooser');select.value='loop_player';select.dispatchEvent(new Event('change'))"
-        )
+        until("!!document.querySelector('#playback')")
+        switch("playback","loop_player")
+        time.sleep(.25)
+        switch("player_ui","player")
+        until(f"{output} && !{output}.alternate")
         js("document.querySelector('[data-plugin=loop_player]').click()")
-        until("!!document.querySelector('iframe')")
+        until("!!document.querySelector('.dialog iframe')")
         time.sleep(0.4)
         js("document.querySelector('.key-actions button[type=submit]').click()")
         until("!document.querySelector('.shade')")
-        js(
-            f"{slider}.value = Number({slider}.max) - 1; {slider}.dispatchEvent(new Event('change'))"
-        )
-        until(f"{slider}.valueAsNumber>20")
-        until(f"{slider}.valueAsNumber<2 && !!document.querySelector('.listen rect')")
-        js("document.querySelector('.listen').click()")
+        command("seek",29)
+        until(f"{output}.seconds>=29")
+        until(f"{output}.seconds<2 && {output}.playing")
+        command("toggle")
         js("document.querySelector('footer button').click()")
         until("!!document.querySelector('[role=switch]')")
         js("document.querySelector('[role=switch]').click()")
@@ -166,9 +190,7 @@ def check(window, errors):
         js("document.querySelector('.new').click()")
         until("!!document.querySelector('.landing')")
         js("document.querySelector('nav button:last-child').click()")
-        until(
-            "document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')"
-        )
+        until(f"{output}?.format==='mp3'")
         if "--live" not in sys.argv:
             js(
                 "const area=document.querySelector('textarea');area.value='授权测试';area.dispatchEvent(new Event('input'))"
@@ -205,5 +227,5 @@ if __name__ == "__main__":
         assert api.plugin_page("tempo")["values"]["seconds"] == 25
         assert (Path(tmp) / "player.txt").read_text() == "loop_player"
         again = Desktop(Path(tmp), config={}, vault=Mock(get_password=Mock(return_value=None)))
-        assert again.info()["player"] == "loop_player"
+        assert again.info()["selection"] == {"playback":"loop_player","player_ui":"player"}
         assert again.plugin_page("loop_player")["values"]["volume"] == 36

@@ -1,0 +1,4 @@
+{
+  "enabled": ["audio", "tempo", "player", "loop_player"],
+  "preferred": {"playback": "player", "player_ui": "player"}
+}

@@ -96,8 +96,7 @@ header,
   margin: 0 8px 29px;
 }
 i,
-.send,
-.listen {
+.send {
   background: linear-gradient(140deg, #7889ff, #6045d9);
   color: white;
   width: 33px;
@@ -251,14 +250,12 @@ textarea::placeholder {
 .chips button:hover {
   background: #eaeafb;
 }
-.send,
-.listen {
+.send {
   border-radius: 50%;
   width: 36px;
   height: 36px;
 }
-.send:hover,
-.listen:hover {
+.send:hover {
   background: #5147cb;
 }
 .send svg {
@@ -375,14 +372,9 @@ summary {
   margin: 12px 0;
   max-width: 530px;
 }
-.output div {
-  flex: 1;
-  min-width: 0;
-}
-.output small {
-  display: block;
-  margin-top: 5px;
-}
+.source-player { width:min(390px,100%); }
+.output { max-width:100%; }
+.sources {max-height:220px}
 .shade {
   position: fixed;
   inset: 0;
