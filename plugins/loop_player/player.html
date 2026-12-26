@@ -1,45 +1,127 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8">
-<style>
-*{box-sizing:border-box}
-body{margin:0;font:13px -apple-system,sans-serif}
-main{padding:12px 14px;background:#262743;color:white;border-radius:13px}
-header,section{display:flex;align-items:center;gap:8px}
-header{margin-bottom:8px}
-strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;flex:1}
-time{font:12px ui-monospace,monospace;color:#c3caf7}
-input{cursor:pointer;min-width:0;flex:1;accent-color:#aaa6ff;margin:0}
-button{border:none;background:#404365;color:white;border-radius:8px;height:28px;min-width:32px;cursor:pointer}
-button:hover{background:#585b8b}
-#toggle{color:#212341;background:#cbcaff;font-weight:600;padding:0 12px}
-main.compact{padding:7px 10px}
-.compact header{margin-bottom:5px}
-.compact button{height:24px}
-</style>
-<main><header><strong></strong><time></time></header>
-<section><button id="toggle">播放</button><button id="back" title="后退 5 秒">−5</button>
-<input aria-label="播放进度" type="range" min="0" step="any">
-<button id="forward" title="前进 5 秒">+5</button></section></main>
-<script>
-const send=data=>parent.postMessage(data,'*')
-const bar=document.querySelector('input'),main=document.querySelector('main'),toggle=document.querySelector('#toggle')
-const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
-const show=()=>document.querySelector('time').textContent=clock(bar.valueAsNumber)+' / '+clock(+bar.max)
-let dragging=false
-toggle.onclick=()=>send({type:'toggle'})
-document.querySelector('#back').onclick=()=>send({type:'seek',seconds:bar.valueAsNumber-5})
-document.querySelector('#forward').onclick=()=>send({type:'seek',seconds:bar.valueAsNumber+5})
-bar.oninput=()=>{dragging=true;show()}
-bar.onchange=()=>{dragging=false;send({type:'seek',seconds:bar.valueAsNumber})}
-bar.onpointercancel=bar.onblur=()=>{dragging=false}
-window.onmessage=e=>{
-  if(e.source!==parent||e.data?.type!=='state')return
-  const s=e.data
-  main.classList.toggle('compact',s.compact)
-  document.querySelector('strong').textContent=s.name
-  toggle.textContent=s.playing?'停止':'播放'
-  bar.max=s.duration
-  if(!dragging){bar.value=s.position;show()}
-  send({type:'resize',height:main.offsetHeight})
-}
-</script></html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      font:
+        13px -apple-system,
+        sans-serif;
+    }
+    main {
+      padding: 12px 14px;
+      background: #262743;
+      color: white;
+      border-radius: 13px;
+    }
+    header,
+    section {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    header {
+      margin-bottom: 8px;
+    }
+    strong {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 500;
+      flex: 1;
+    }
+    time {
+      font:
+        12px ui-monospace,
+        monospace;
+      color: #c3caf7;
+    }
+    input {
+      cursor: pointer;
+      min-width: 0;
+      flex: 1;
+      accent-color: #aaa6ff;
+      margin: 0;
+    }
+    button {
+      border: none;
+      background: #404365;
+      color: white;
+      border-radius: 8px;
+      height: 28px;
+      min-width: 32px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #585b8b;
+    }
+    #toggle {
+      color: #212341;
+      background: #cbcaff;
+      font-weight: 600;
+      padding: 0 12px;
+    }
+    main.compact {
+      padding: 7px 10px;
+    }
+    .compact header {
+      margin-bottom: 5px;
+    }
+    .compact button {
+      height: 24px;
+    }
+  </style>
+  <main>
+    <header><strong></strong><time></time></header>
+    <section>
+      <button id="toggle">播放</button
+      ><button id="back" title="后退 5 秒">−5</button>
+      <input aria-label="播放进度" type="range" min="0" step="any" />
+      <button id="forward" title="前进 5 秒">+5</button>
+    </section>
+  </main>
+  <script>
+    const send = (data) => parent.postMessage(data, '*')
+    const bar = document.querySelector('input'),
+      main = document.querySelector('main'),
+      toggle = document.querySelector('#toggle')
+    const clock = (t) =>
+      Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0')
+    const show = () =>
+      (document.querySelector('time').textContent =
+        clock(bar.valueAsNumber) + ' / ' + clock(+bar.max))
+    let dragging = false
+    toggle.onclick = () => send({ type: 'toggle' })
+    document.querySelector('#back').onclick = () =>
+      send({ type: 'seek', seconds: bar.valueAsNumber - 5 })
+    document.querySelector('#forward').onclick = () =>
+      send({ type: 'seek', seconds: bar.valueAsNumber + 5 })
+    bar.oninput = () => {
+      dragging = true
+      show()
+    }
+    bar.onchange = () => {
+      dragging = false
+      send({ type: 'seek', seconds: bar.valueAsNumber })
+    }
+    bar.onpointercancel = bar.onblur = () => {
+      dragging = false
+    }
+    window.onmessage = (e) => {
+      if (e.source !== parent || e.data?.type !== 'state') return
+      const s = e.data
+      main.classList.toggle('compact', s.compact)
+      document.querySelector('strong').textContent = s.name
+      toggle.textContent = s.playing ? '停止' : '播放'
+      bar.max = s.duration
+      if (!dragging) {
+        bar.value = s.position
+        show()
+      }
+      send({ type: 'resize', height: main.offsetHeight })
+    }
+  </script>
+</html>

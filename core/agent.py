@@ -15,7 +15,7 @@ PROMPT = """你是桌面音频助手。请只返回 JSON 对象，所有用户�
 可执行时返回 {"steps":[{"tool":"工具名","inputs":["素材编号"],"params":{}}],"reply":""}。
 inputs 引用已有素材 id 或本计划的 step_1.输出名（例如 step_1.audio），按 1 开始编号。
 按工具声明的 types、formats、inputs 数量区间与 outputs 选择输入输出。允许零输入的工具可用 inputs=[]，文字要求填入 params。
-优先使用本地免费工具，不得索取密钥。联网或付费工具必须符合用户意图，不能重复提交已执行的付费步骤。
+仅在用户明确要求播放或停止时才调用播放控制工具。优先使用本地免费工具，不得索取密钥。联网或付费工具必须符合用户意图，不能重复提交已执行的付费步骤。
 新上传优先按 selected 的顺序；追问优先使用上一轮成果。修改旧参数时从相应操作之前的音频重新处理。
 每次给出完整的剩余步骤，已成功的步骤不再重复。只可用 tools 里的工具，严格遵循参数，时间用秒。
 例如裁剪再淡出再导出 MP3 应为三步，第二步输入 step_1.audio，第三步输入 step_2.audio。
@@ -89,7 +89,7 @@ class State(TypedDict):
     replans: int
 
 
-def process(registry, planner, folder, history, task, save, stop, approval=None):
+def process(registry, planner, folder, history, task, save, stop, approval=None, playback=None):
     """一轮对话对应一个任务。每步成功后立即保存，失败时仍能取回前面的成果。"""
     refs = {a.id: a for t in history for a in t.files}
 
@@ -171,7 +171,7 @@ def process(registry, planner, folder, history, task, save, stop, approval=None)
             return True
 
         try:
-            result = registry.execute(call, refs, folder, stop, authorize)
+            result = registry.execute(call, refs, folder, stop, authorize, playback)
         except SettingsRequired as exc:
             task.status, task.reply = "未完成", str(exc)
             record.update(state="待配置", message=task.reply)

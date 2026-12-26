@@ -1,6 +1,7 @@
 """规划器和插件共用的约定。模型只能选择编号，磁盘路径由本地程序保管。"""
 
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 import soundfile as sf
@@ -72,13 +73,13 @@ class ToolSpec(Record):
     maximum: int = 1
     # 旧工具继续使用 output；多输出工具为每份结果指定名称和类型。
     output: str = "audio"
-    outputs: dict[str, str] = {}
+    outputs: dict[str, str] | None = None
     accepts: list[str] = ["audio"]
     formats: list[str] = []
 
     @property
     def named(self):
-        return self.outputs or {self.output: self.output}
+        return self.outputs if self.outputs is not None else {self.output: self.output}
 
     @model_validator(mode="after")
     def validate_spec(self):
@@ -106,7 +107,15 @@ class ToolCall(Record):
     params: dict = {}
 
 
+class PlaybackCommand(Record):
+    """工具只能控制本步骤已校验的音频。禁止让模型或工具指定任意本机路径。"""
+
+    action: Literal["play", "stop"]
+    seconds: float = Field(default=0, ge=0)
+
+
 class ToolResult(Record):
+    playback: PlaybackCommand | None = None
     outputs: dict[str, Artifact]
     message: str
 

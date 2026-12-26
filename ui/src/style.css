@@ -372,9 +372,15 @@ summary {
   margin: 12px 0;
   max-width: 530px;
 }
-.source-player { width:min(390px,100%); }
-.output { max-width:100%; }
-.sources {max-height:220px}
+.source-player {
+  width: min(390px, 100%);
+}
+.output {
+  max-width: 100%;
+}
+.sources {
+  max-height: 220px;
+}
 .shade {
   position: fixed;
   inset: 0;

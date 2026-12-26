@@ -17,9 +17,9 @@ from tests.smoke import sample
 
 class Demo(Desktop):
     def info(self):
-        data=super().info()
+        data = super().info()
         # 仅给测试用的页面副本追加操作脚本。生产页面没有测试消息入口。
-        data["playerHtml"]+="""
+        data["playerHtml"] += """
         <script>
         addEventListener('message',e=>{
           const slider=document.querySelector('input')
@@ -68,6 +68,18 @@ class Fake:
     key = None
 
     def __call__(self, context):
+        if context["request"] == "从第10秒试听":
+            return Plan(
+                steps=[
+                    ToolCall(
+                        tool="player.listen",
+                        inputs=[context["artifacts"][-1]["id"]],
+                        params={"seconds": 10},
+                    )
+                ]
+            )
+        if context["request"] == "停止试听":
+            return Plan(steps=[ToolCall(tool="player.stop")])
         if context["request"] == "授权测试":
             return Plan(steps=[ToolCall(tool="remote_demo.analyze", params={"text": "测试"})])
         return Plan(
@@ -127,36 +139,43 @@ def check(window, errors):
         js("document.querySelector('.actions button').click()")
         until("!!document.querySelector('.chips')")
         js("document.querySelector('.examples button').click()")
-        until("!document.querySelector('.send').disabled")
+        until("!!document.querySelector('.send[title=发送]:not(:disabled)')")
         js("document.querySelector('.send').click()")
-        def command(op,seconds=0,area=".output"):
-            js(f"document.querySelector('{area} iframe').contentWindow.postMessage({{type:'test',op:'{op}',seconds:{seconds}}},'*')")
-        def switch(slot,plugin):
-            js(f"const s=document.getElementById('{slot}');s.value='{plugin}';s.dispatchEvent(new Event('change'))")
-        output="document.querySelector('.output iframe')?.report"
+
+        def command(op, seconds=0, area=".output"):
+            js(
+                f"document.querySelector('{area} iframe').contentWindow.postMessage({{type:'test',op:'{op}',seconds:{seconds}}},'*')"
+            )
+
+        def switch(slot, plugin):
+            js(
+                f"const s=document.getElementById('{slot}');s.value='{plugin}';s.dispatchEvent(new Event('change'))"
+            )
+
+        output = "document.querySelector('.output iframe')?.report"
         until(f"{output}?.format==='mp3'")
-        command('toggle')
+        command("toggle")
         until(f"{output}.seconds>0.2")
-        command('seek',12)
+        command("seek", 12)
         until(f"{output}.seconds>12.1")
         # 播放途中切到另一插件的界面，保持原引擎的进度。
         js("document.querySelector('footer button').click()")
         until("!!document.querySelector('#player_ui')")
-        switch("player_ui","loop_player")
+        switch("player_ui", "loop_player")
         until(f"{output}?.alternate && {output}.seconds>12")
         js("document.querySelector('.dialog button').click()")
         command("forward")
         until(f"{output}.seconds>=17")
-        command("seek",29)
+        command("seek", 29)
         until(f"{output}.seconds>=29")
         until(f"!{output}.playing && {output}.seconds===0")
         js("document.querySelector('.output + details summary').click()")
         until("!!document.querySelector('details iframe')?.report")
-        command("toggle",area="details")
+        command("toggle", area="details")
         until("document.querySelector('details iframe').report.playing")
-        command("toggle",area=".sources")
+        command("toggle", area=".sources")
         until("document.querySelector('.sources iframe').report.playing")
-        command("toggle",area=".sources")
+        command("toggle", area=".sources")
         until("!document.querySelector('.sources iframe').report.playing")
         js("document.querySelector('footer button').click()")
         until("!!document.querySelector('[role=switch]')")
@@ -169,16 +188,16 @@ def check(window, errors):
         until("!document.querySelector('.shade')")
         js("document.querySelector('footer button').click()")
         until("!!document.querySelector('#playback')")
-        switch("playback","loop_player")
-        time.sleep(.25)
-        switch("player_ui","player")
+        switch("playback", "loop_player")
+        time.sleep(0.25)
+        switch("player_ui", "player")
         until(f"{output} && !{output}.alternate")
         js("document.querySelector('[data-plugin=loop_player]').click()")
         until("!!document.querySelector('.dialog iframe')")
         time.sleep(0.4)
         js("document.querySelector('.key-actions button[type=submit]').click()")
         until("!document.querySelector('.shade')")
-        command("seek",29)
+        command("seek", 29)
         until(f"{output}.seconds>=29")
         until(f"{output}.seconds<2 && {output}.playing")
         command("toggle")
@@ -192,11 +211,19 @@ def check(window, errors):
         js("document.querySelector('nav button:last-child').click()")
         until(f"{output}?.format==='mp3'")
         if "--live" not in sys.argv:
-            js(
-                "const area=document.querySelector('textarea');area.value='授权测试';area.dispatchEvent(new Event('input'))"
-            )
-            until("!document.querySelector('.send').disabled")
-            js("document.querySelector('.send').click()")
+
+            def submit(prompt):
+                js(
+                    f"const area=document.querySelector('textarea');area.value='{prompt}';area.dispatchEvent(new Event('input'))"
+                )
+                until("!!document.querySelector('.send[title=发送]:not(:disabled)')")
+                js("document.querySelector('.send').click()")
+
+            submit("从第10秒试听")
+            until(f"{output}.playing && {output}.seconds>=10")
+            submit("停止试听")
+            until(f"!{output}.playing")
+            submit("授权测试")
             until("!!document.querySelector('.consent')")
             assert "desktop-test-key" not in js("document.body.innerText")
             js("document.querySelector('.consent button').click()")
@@ -227,5 +254,5 @@ if __name__ == "__main__":
         assert api.plugin_page("tempo")["values"]["seconds"] == 25
         assert (Path(tmp) / "player.txt").read_text() == "loop_player"
         again = Desktop(Path(tmp), config={}, vault=Mock(get_password=Mock(return_value=None)))
-        assert again.info()["selection"] == {"playback":"loop_player","player_ui":"player"}
+        assert again.info()["selection"] == {"playback": "loop_player", "player_ui": "player"}
         assert again.plugin_page("loop_player")["values"]["volume"] == 36
