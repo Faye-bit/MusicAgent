@@ -1,7 +1,6 @@
 """规划器和插件共用的约定。模型只能选择编号，磁盘路径由本地程序保管。"""
 
 from pathlib import Path
-from typing import Literal
 from uuid import uuid4
 
 import soundfile as sf
@@ -17,22 +16,26 @@ class Record(BaseModel):
 
 
 class Artifact(Record):
-    id: str = Field(default_factory=uid)
-    type: Literal["audio", "analysis"]
-    format: str
+    id: str = Field(default_factory=uid, pattern=r"^[a-zA-Z0-9_-]+$")
+    type: str = Field(pattern=r"^[a-z][a-z0-9_.-]*$")
+    format: str = Field(pattern=r"^[a-zA-Z0-9_-]+$")
     name: str
     file_id: str | None = None
-    content: dict | None = None
+    content: dict | list | str | None = None
     metadata: dict = {}
     source: list[str] = []
 
     @model_validator(mode="after")
     def check_storage(self):
-        if self.type == "audio":
-            if self.file_id != self.id + "." + self.format or self.content is not None:
-                raise ValueError("音频需要用本地文件编号引用")
-        elif self.file_id or self.content is None:
-            raise ValueError("分析结果需要直接提供内容")
+        # 文件只能按编号寻址，小型文本和结构化结果可以直接随任务保存。
+        if (self.file_id is None) == (self.content is None):
+            raise ValueError("文件和内容必须二选一")
+        if self.file_id is not None and self.file_id != self.id + "." + self.format:
+            raise ValueError("文件编号与格式不匹配")
+        if self.type == "audio" and (not self.file_id or self.format not in FORMATS):
+            raise ValueError("音频需要使用支持的本地文件")
+        if self.type == "text" and self.content is not None and not isinstance(self.content, str):
+            raise ValueError("文本内容应为字符串")
         return self
 
 
@@ -67,21 +70,37 @@ class ToolSpec(Record):
     params: type[Record]
     minimum: int = 1
     maximum: int = 1
-    output: Literal["audio", "analysis"] = "audio"
+    # 旧工具继续使用 output；多输出工具为每份结果指定名称和类型。
+    output: str = "audio"
+    outputs: dict[str,str] = {}
+    accepts: list[str] = ["audio"]
+    formats: list[str] = []
+
+    @property
+    def named(self):
+        return self.outputs or {self.output:self.output}
+
+    @model_validator(mode="after")
+    def validate_spec(self):
+        if not 0 <= self.minimum <= self.maximum <= 12:
+            raise ValueError("输入数量范围无效")
+        if not all(k.isidentifier() for k in self.named):
+            raise ValueError("输出名称无效")
+        return self
 
     def describe(self):
         return dict(
             tool=self.name,
             usage=self.description,
             inputs=[self.minimum, self.maximum],
-            output=self.output,
+            types=self.accepts, formats=self.formats, outputs=self.named,
             params=self.params.model_json_schema(),
         )
 
 
 class ToolCall(Record):
     tool: str
-    inputs: list[str] = Field(min_length=1, max_length=12)
+    inputs: list[str] = Field(default_factory=list, max_length=12)
     params: dict = {}
 
 

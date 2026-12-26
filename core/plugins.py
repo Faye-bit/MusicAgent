@@ -1,81 +1,126 @@
-"""只扫描清单。用户未信任第三方插件时，不导入其 Python 文件。"""
-
+"""统一发现工具、设置页与播放器。未启用的插件只读取清单。"""
 import importlib.util
-import json
-import re
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from .contracts import ToolResult, ToolSpec
+from .approval import Declined, Uncertain
+from .contracts import ToolResult, ToolSpec, inspect_audio
+from .preferences import Manifest, Preferences
 
-ROOT = Path(__file__).resolve().parents[1]
-BUILTINS = {"audio", "tempo"}
+ROOT=Path(__file__).resolve().parents[1]
+BUILTINS={"audio","tempo","player","loop_player"}
 
 
 class Registry:
-    def __init__(self, enabled, directory=ROOT / "plugins"):
-        self.tools = {}
-        self.entries = []
+    def __init__(self,enabled,directory=ROOT/"plugins",preferences=None):
+        self.tools={}
+        self.players={}
+        self.entries=[]
+        self.manifests={}
+        self.directory=directory
+        self.preferences=preferences or Preferences()
         for manifest in sorted(directory.glob("*/plugin.json")):
-            key = manifest.parent.name
-            active = enabled.get(key, key in BUILTINS)
-            row = dict(id=key, name=key, enabled=active, version="—", error="", tools=[])
+            key=manifest.parent.name
+            active=key=="player" or enabled.get(key,key in BUILTINS)
+            row=dict(id=key,name=key,enabled=active,version="—",error="",tools=[])
             self.entries.append(row)
             try:
-                meta = json.loads(manifest.read_text())
-                if (
-                    not re.fullmatch("[a-z][a-z0-9_]*", key)
-                    or meta["id"] != key
-                    or meta["api"] != 1
-                ):
-                    raise ValueError("目录编号或接口版本不匹配")
-                row.update(name=meta["name"], version=meta["version"])
-                if meta["network"] or meta["paid"]:
-                    raise ValueError("当前版本只允许本地免费工具")
+                meta=Manifest.model_validate_json(manifest.read_text())
+                if meta.id!=key:
+                    raise ValueError("插件编号必须和目录一致")
+                row.update(name=meta.name, version=meta.version, network=meta.network,
+                    paid=meta.paid, player=meta.player, configurable=bool(meta.settings or meta.custom))
                 if not active:
                     continue
-                spec = importlib.util.spec_from_file_location(key, manifest.with_name("main.py"))
-                module = importlib.util.module_from_spec(spec)
+                if meta.custom and not manifest.with_name("settings.html").is_file():
+                    raise ValueError("找不到设置页面")
+                spec=importlib.util.spec_from_file_location(key,manifest.with_name("main.py"))
+                module=importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
-                # 所有工具检查完才一起登记，避免插件加载一半就出错。
-                pending = {}
-                for tool in module.TOOLS:
-                    if (
-                        not isinstance(tool, ToolSpec)
-                        or not tool.name.startswith(key + ".")
-                        or tool.name in pending
-                        or not callable(module.run)
-                    ):
+                pending={}
+                for tool in getattr(module,"TOOLS",[]):
+                    if (not isinstance(tool,ToolSpec) or not tool.name.startswith(key+".")
+                        or tool.name in pending or not callable(module.run)):
                         raise ValueError("工具声明冲突或缺少入口")
-                    pending[tool.name] = (tool, module.run, meta["version"])
-                row["tools"] = [item[0].title for item in pending.values()]
+                    pending[tool.name]=(tool,module.run,meta.version)
+                if meta.player:
+                    if not callable(getattr(module,"create_player",None)):
+                        raise ValueError("缺少播放器入口")
+                    self.players[key]=module.create_player
+                elif not pending:
+                    raise ValueError("没有声明可用工具")
+                # 检查全部通过后才登记，避免加载失败时留下半个插件。
+                self.manifests[key]=meta
+                row["tools"]=[item[0].title for item in pending.values()]
                 self.tools.update(pending)
             except ImportError as exc:
-                row["error"] = f"缺少依赖 {exc.name}"
+                row["error"]=f"缺少依赖 {exc.name}"
             except Exception as exc:
-                row["error"] = str(exc) if isinstance(exc, ValueError) else "插件加载失败"
+                row["error"]=str(exc) if type(exc) is ValueError else "清单或插件入口无效"
 
-    def execute(self, call, refs, folder, stop):
+    def describe(self):
+        result=[]
+        for spec,_,_ in self.tools.values():
+            meta=self.manifests[spec.name.split(".")[0]]
+            result.append(dict(spec.describe(), network=meta.network,paid=meta.paid))
+        return result
+
+    def execute(self,call,refs,folder,stop,authorize=None):
         if call.tool not in self.tools:
             raise ValueError("所选工具不可用")
-        spec, run, _ = self.tools[call.tool]
-        if not spec.minimum <= len(call.inputs) <= spec.maximum:
+        spec,run,_=self.tools[call.tool]
+        meta=self.manifests[call.tool.split(".")[0]]
+        if not spec.minimum<=len(call.inputs)<=spec.maximum:
             raise ValueError("输入文件数量不符合工具要求")
-        inputs = [refs.get(key) for key in call.inputs]
-        if any(not a or a.type != "audio" or not (folder / a.file_id).is_file() for a in inputs):
-            raise ValueError("找不到对应音频，请重新添加文件")
+        inputs=[refs.get(key) for key in call.inputs]
+        for item in inputs:
+            if not item or item.type not in spec.accepts:
+                raise ValueError("输入不存在或类型不匹配")
+            if spec.formats and item.format not in spec.formats:
+                raise ValueError("需要先转换为以下格式："+", ".join(spec.formats))
+            if item.file_id and not (folder/item.file_id).is_file():
+                raise ValueError("找不到对应文件")
         try:
-            params = spec.params.model_validate(call.params)
+            params=spec.params.model_validate(call.params)
         except ValidationError as exc:
-            raise ValueError("请检查参数：" + str(exc.errors()[0]["loc"])) from None
-        result = ToolResult.model_validate(run(call.tool, inputs, params, folder, stop))
-        output = result.outputs.get(spec.output)
-        if (
-            not output
-            or output.type != spec.output
-            or len(result.outputs) != 1
-            or (output.file_id and not (folder / output.file_id).is_file())
-        ):
-            raise ValueError("插件返回的结果与声明不一致")
-        return result
+            raise ValueError("请检查参数："+str(exc.errors()[0]["loc"])) from None
+        settings=self.preferences.snapshot(meta)
+        # 弹窗只展示本次输入和非秘密参数。密钥不交给规划器、不写入步骤日志。
+        if meta.network or meta.paid:
+            details=dict(plugin=meta.name,tool=call.tool,provider=meta.provider,
+                endpoints=[settings[f.key] for f in meta.settings if f.type=="url"],
+                network=meta.network,paid=meta.paid,cost=meta.cost if meta.paid else "免费",
+                inputs=[{"name":a.name,"id":a.id,"type":a.type} for a in inputs],
+                params=params.model_dump(mode="json"))
+            if authorize is None or not authorize(details):
+                raise Declined
+        if stop.is_set():
+            raise InterruptedError
+        try:
+            # 保留第一版五参数入口；第二版增加独立配置快照。
+            args=(call.tool,inputs,params,folder,stop)
+            raw=run(*args,settings) if meta.api==2 else run(*args)
+            result=ToolResult.model_validate(raw)
+            if set(result.outputs)!=set(spec.named):
+                raise ValueError("输出名称与工具声明不一致")
+            used={a.id for a in refs.values()}
+            for name,a in result.outputs.items():
+                if a.type!=spec.named[name] or a.id in used:
+                    raise ValueError("输出类型不匹配或编号重复")
+                used.add(a.id)
+                if a.file_id:
+                    path=folder/a.file_id
+                    if not path.is_file() or path.is_symlink():
+                        raise ValueError("输出文件无效")
+                    if a.type=="audio":
+                        a.metadata.update(inspect_audio(path,a.name).metadata)
+            return result
+        except Exception as exc:
+            if meta.paid:
+                raise Uncertain from None
+            if isinstance(exc,InterruptedError):
+                raise
+            if meta.network or meta.settings and any(f.type=="password" for f in meta.settings):
+                raise ValueError("插件执行失败，请检查插件配置和服务状态") from None
+            raise

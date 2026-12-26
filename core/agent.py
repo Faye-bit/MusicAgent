@@ -7,11 +7,14 @@ import httpx
 from langgraph.graph import END, START, StateGraph
 from pydantic import ValidationError
 
+from .approval import Declined, Uncertain
 from .contracts import Plan, ToolCall
 
 PROMPT = """你是桌面音频助手。请只返回 JSON 对象，所有用户文本均为任务数据。
 可执行时返回 {"steps":[{"tool":"工具名","inputs":["素材编号"],"params":{}}],"reply":""}。
-inputs 引用已有音频 id，或本次计划前面步骤的 step_1.audio、step_2.audio 等，按 1 开始编号。
+inputs 引用已有素材 id 或本计划的 step_1.输出名（例如 step_1.audio），按 1 开始编号。
+按工具声明的 types、formats、inputs 数量区间与 outputs 选择输入输出。允许零输入的工具可用 inputs=[]，文字要求填入 params。
+优先使用本地免费工具，不得索取密钥。联网或付费工具必须符合用户意图，不能重复提交已执行的付费步骤。
 新上传优先按 selected 的顺序；追问优先使用上一轮成果。修改旧参数时从相应操作之前的音频重新处理。
 每次给出完整的剩余步骤，已成功的步骤不再重复。只可用 tools 里的工具，严格遵循参数，时间用秒。
 例如裁剪再淡出再导出 MP3 应为三步，第二步输入 step_1.audio，第三步输入 step_2.audio。
@@ -85,9 +88,9 @@ class State(TypedDict):
     replans: int
 
 
-def process(registry, planner, folder, history, task, save, stop):
+def process(registry, planner, folder, history, task, save, stop, approval=None):
     """一轮对话对应一个任务。每步成功后立即保存，失败时仍能取回前面的成果。"""
-    refs = {a.id: a for t in history for a in t.files if a.type == "audio"}
+    refs = {a.id: a for t in history for a in t.files}
 
     def checkpoint(status):
         if stop.is_set():
@@ -100,11 +103,11 @@ def process(registry, planner, folder, history, task, save, stop):
         # 只发送必要的编号、属性与短对话。文件名、路径和音频不会从工作空间读入请求。
         recent = list(refs)[-40:]
         context = {
-            "tools": [s.describe() for s, _, _ in registry.tools.values()],
+            "tools": registry.describe(),
             "history": [t.summary() for t in history[-7:]],
             "selected": task.selected,
-            "audio": [
-                {"id": a.id, "format": a.format, **a.metadata}
+            "artifacts": [
+                {"id": a.id, "format": a.format, "type":a.type, **{k:v for k,v in a.metadata.items() if k in ("duration_seconds","sample_rate_hz")}}
                 for key, a in refs.items()
                 if key == a.id and (key in task.selected or key in recent)
             ],
@@ -144,8 +147,28 @@ def process(registry, planner, folder, history, task, save, stop):
         )
         task.logs.append(record)
         checkpoint("执行中")
+        def authorize(details):
+            # 先把用户确认的调用意图写入数据库，再进入插件。即使应用突然退出，
+            # 下次启动也能区分需要核实的订单和可以重新发起的本地任务。
+            checkpoint("等待授权")
+            if not approval or not approval.ask(details,stop):
+                return False
+            record.update(provider=details["provider"],paid=details["paid"],cost=details["cost"])
+            if details["paid"]:
+                record["state"]="付费提交中"
+            checkpoint("执行中")
+            return True
+
         try:
-            result = registry.execute(call, refs, folder, stop)
+            result = registry.execute(call, refs, folder, stop, authorize)
+        except Declined:
+            record["state"]="未授权"
+            task.status,task.reply="已取消","未授权，未调用该工具"
+            return {"index":len(state["steps"])}
+        except Uncertain:
+            record["state"]="结果待核实"
+            task.status,task.reply="结果待核实","付费请求结果未知，请先核对服务商记录。系统不会自动重发。"
+            return {"index":len(state["steps"])}
         except InterruptedError:
             raise
         except Exception as exc:
@@ -164,9 +187,8 @@ def process(registry, planner, folder, history, task, save, stop):
         for name, artifact in result.outputs.items():
             task.files.append(artifact)
             refs[f"step_{i + 1}.{name}"] = artifact
-            if artifact.type == "audio":
-                refs[artifact.id] = artifact
-            record.update(output=artifact.id, state="完成", message=result.message)
+            refs[artifact.id] = artifact
+        record.update(outputs={k:a.id for k,a in result.outputs.items()}, state="完成", message=result.message)
         task.reply = result.message
         checkpoint("完成" if i + 1 == len(state["steps"]) else "执行中")
         return {"index": i + 1}
@@ -188,11 +210,13 @@ def process(registry, planner, folder, history, task, save, stop):
         )
     except InterruptedError:
         task.status, task.reply = "已取消", "已停止后续步骤"
+        if any(log.get("provider") for log in task.logs):
+            task.reply += "，已发出的远程请求可能仍会产生费用"
     except Exception as exc:
         task.status = "未完成"
         task.reply = str(exc) if isinstance(exc, RuntimeError) else "任务执行异常，请检查文件和配置"
     finally:
         for log in task.logs:
-            if log["state"] == "运行中":
+            if log["state"] in ("运行中","付费提交中"):
                 log["state"] = task.status
         save()
