@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from .approval import Declined, Uncertain
 from .contracts import ToolResult, ToolSpec, inspect_audio
-from .preferences import Manifest, Preferences
+from .preferences import Manifest, Preferences, SettingsRequired
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILTINS = {"audio", "tempo", "player", "loop_player"}
@@ -117,7 +117,12 @@ class Registry:
             params = spec.params.model_validate(call.params)
         except ValidationError as exc:
             raise ValueError("请检查参数：" + str(exc.errors()[0]["loc"])) from None
-        settings = self.preferences.snapshot(meta)
+        try:
+            settings = self.preferences.snapshot(meta)
+        except (ValueError, OSError):
+            raise SettingsRequired(
+                f"请到「插件管理」中打开「{meta.name}」的设置，检查必填项。"
+            ) from None
         # 弹窗只展示本次输入和非秘密参数。密钥不交给规划器、不写入步骤日志。
         if meta.network or meta.paid:
             details = dict(

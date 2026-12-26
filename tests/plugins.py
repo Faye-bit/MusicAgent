@@ -73,6 +73,16 @@ class PluginTests(unittest.TestCase):
         self.assertFalse(task.files)
         responder.assert_called_once()
 
+    def test_missing_config_stops_before_approval(self):
+        self.secrets.clear()
+        task = Task(prompt="演示")
+        planner = Mock(return_value=Plan(steps=[self.call]))
+        auth = Mock()
+        process(self.reg, planner, self.folder, [task], task, lambda: None, Event(), auth)
+        planner.assert_called_once()
+        auth.ask.assert_not_called()
+        self.assertIn("插件管理", task.reply)
+
     def test_secret_scope(self):
         self.assertNotIn("token", self.settings.page(self.meta))
         self.assertNotIn("demo", (self.folder / "settings/remote_demo.json").read_text())

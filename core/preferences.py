@@ -12,6 +12,10 @@ from pydantic import Field, model_validator
 from .contracts import Record
 
 
+class SettingsRequired(Exception):
+    """配置需要用户在设置页补充，不能通过对话或重新规划获取。"""
+
+
 class Option(Record):
     key: str = Field(pattern="^[a-z][a-z0-9_]*$")
     label: str
