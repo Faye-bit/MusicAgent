@@ -1,1 +1,9 @@
-{"id":"player","name":"标准播放器","version":"1.0.0","api":2,"network":false,"paid":false,"player":true}
+{
+  "id": "player",
+  "name": "标准播放器",
+  "version": "1.0.0",
+  "api": 2,
+  "network": false,
+  "paid": false,
+  "player": true
+}

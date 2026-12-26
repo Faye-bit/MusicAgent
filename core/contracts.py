@@ -72,13 +72,13 @@ class ToolSpec(Record):
     maximum: int = 1
     # 旧工具继续使用 output；多输出工具为每份结果指定名称和类型。
     output: str = "audio"
-    outputs: dict[str,str] = {}
+    outputs: dict[str, str] = {}
     accepts: list[str] = ["audio"]
     formats: list[str] = []
 
     @property
     def named(self):
-        return self.outputs or {self.output:self.output}
+        return self.outputs or {self.output: self.output}
 
     @model_validator(mode="after")
     def validate_spec(self):
@@ -93,7 +93,9 @@ class ToolSpec(Record):
             tool=self.name,
             usage=self.description,
             inputs=[self.minimum, self.maximum],
-            types=self.accepts, formats=self.formats, outputs=self.named,
+            types=self.accepts,
+            formats=self.formats,
+            outputs=self.named,
             params=self.params.model_json_schema(),
         )
 

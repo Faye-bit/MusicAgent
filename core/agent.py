@@ -107,7 +107,16 @@ def process(registry, planner, folder, history, task, save, stop, approval=None)
             "history": [t.summary() for t in history[-7:]],
             "selected": task.selected,
             "artifacts": [
-                {"id": a.id, "format": a.format, "type":a.type, **{k:v for k,v in a.metadata.items() if k in ("duration_seconds","sample_rate_hz")}}
+                {
+                    "id": a.id,
+                    "format": a.format,
+                    "type": a.type,
+                    **{
+                        k: v
+                        for k, v in a.metadata.items()
+                        if k in ("duration_seconds", "sample_rate_hz")
+                    },
+                }
                 for key, a in refs.items()
                 if key == a.id and (key in task.selected or key in recent)
             ],
@@ -147,28 +156,32 @@ def process(registry, planner, folder, history, task, save, stop, approval=None)
         )
         task.logs.append(record)
         checkpoint("执行中")
+
         def authorize(details):
             # 先把用户确认的调用意图写入数据库，再进入插件。即使应用突然退出，
             # 下次启动也能区分需要核实的订单和可以重新发起的本地任务。
             checkpoint("等待授权")
-            if not approval or not approval.ask(details,stop):
+            if not approval or not approval.ask(details, stop):
                 return False
-            record.update(provider=details["provider"],paid=details["paid"],cost=details["cost"])
+            record.update(provider=details["provider"], paid=details["paid"], cost=details["cost"])
             if details["paid"]:
-                record["state"]="付费提交中"
+                record["state"] = "付费提交中"
             checkpoint("执行中")
             return True
 
         try:
             result = registry.execute(call, refs, folder, stop, authorize)
         except Declined:
-            record["state"]="未授权"
-            task.status,task.reply="已取消","未授权，未调用该工具"
-            return {"index":len(state["steps"])}
+            record["state"] = "未授权"
+            task.status, task.reply = "已取消", "未授权，未调用该工具"
+            return {"index": len(state["steps"])}
         except Uncertain:
-            record["state"]="结果待核实"
-            task.status,task.reply="结果待核实","付费请求结果未知，请先核对服务商记录。系统不会自动重发。"
-            return {"index":len(state["steps"])}
+            record["state"] = "结果待核实"
+            task.status, task.reply = (
+                "结果待核实",
+                "付费请求结果未知，请先核对服务商记录。系统不会自动重发。",
+            )
+            return {"index": len(state["steps"])}
         except InterruptedError:
             raise
         except Exception as exc:
@@ -188,7 +201,11 @@ def process(registry, planner, folder, history, task, save, stop, approval=None)
             task.files.append(artifact)
             refs[f"step_{i + 1}.{name}"] = artifact
             refs[artifact.id] = artifact
-        record.update(outputs={k:a.id for k,a in result.outputs.items()}, state="完成", message=result.message)
+        record.update(
+            outputs={k: a.id for k, a in result.outputs.items()},
+            state="完成",
+            message=result.message,
+        )
         task.reply = result.message
         checkpoint("完成" if i + 1 == len(state["steps"]) else "执行中")
         return {"index": i + 1}
@@ -217,6 +234,6 @@ def process(registry, planner, folder, history, task, save, stop, approval=None)
         task.reply = str(exc) if isinstance(exc, RuntimeError) else "任务执行异常，请检查文件和配置"
     finally:
         for log in task.logs:
-            if log["state"] in ("运行中","付费提交中"):
+            if log["state"] in ("运行中", "付费提交中"):
                 log["state"] = task.status
         save()

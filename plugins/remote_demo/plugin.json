@@ -1,8 +1,33 @@
 {
-"id":"remote_demo","name":"远程文本分析示例","version":"1.0.0","api":2,
-"network":true,"paid":true,"provider":"示例分析服务","cost":"演示计费，实际费用由所填服务决定",
-"settings":[
- {"key":"endpoint","label":"服务地址","type":"url","default":"http://127.0.0.1:8765/analyze","required":true},
- {"key":"token","label":"API Key","type":"password","required":true},
- {"key":"mode","label":"分析模式","type":"select","options":["简要","详细"],"default":"简要","required":true}
-]}
+  "id": "remote_demo",
+  "name": "远程文本分析示例",
+  "version": "1.0.0",
+  "api": 2,
+  "network": true,
+  "paid": true,
+  "provider": "示例分析服务",
+  "cost": "演示计费，实际费用由所填服务决定",
+  "settings": [
+    {
+      "key": "endpoint",
+      "label": "服务地址",
+      "type": "url",
+      "default": "http://127.0.0.1:8765/analyze",
+      "required": true
+    },
+    {
+      "key": "token",
+      "label": "API Key",
+      "type": "password",
+      "required": true
+    },
+    {
+      "key": "mode",
+      "label": "分析模式",
+      "type": "select",
+      "options": ["简要", "详细"],
+      "default": "简要",
+      "required": true
+    }
+  ]
+}

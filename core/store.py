@@ -37,13 +37,16 @@ class Store:
         self.query("CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)")
         for session, raw in self.query("SELECT session,data FROM tasks"):
             task = Task.model_validate_json(raw)
-            if any(log["state"]=="付费提交中" for log in task.logs):
-                task.status,task.reply="结果待核实","上次退出前已准备提交付费请求，请先核对服务商记录。"
+            if any(log["state"] == "付费提交中" for log in task.logs):
+                task.status, task.reply = (
+                    "结果待核实",
+                    "上次退出前已准备提交付费请求，请先核对服务商记录。",
+                )
                 for log in task.logs:
-                    if log["state"]=="付费提交中":
-                        log["state"]=task.status
-                self.save(session,task)
-            elif task.status in ("排队中", "规划中", "重新规划", "执行中","等待授权"):
+                    if log["state"] == "付费提交中":
+                        log["state"] = task.status
+                self.save(session, task)
+            elif task.status in ("排队中", "规划中", "重新规划", "执行中", "等待授权"):
                 task.status, task.reply = "已中断", "上次退出时任务尚未结束"
                 for log in task.logs:
                     if log["state"] == "运行中":

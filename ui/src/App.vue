@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import PluginSettings, {type Page} from './PluginSettings.vue'
+import PluginSettings, { type Page } from './PluginSettings.vue'
 import SeekBar from './SeekBar.vue'
 import { ref, computed, nextTick, onMounted } from 'vue'
 import {
@@ -30,8 +30,8 @@ type AudioFile = {
   id: string
   name: string
   type: string
-  file_id?:string
-  content?:unknown
+  file_id?: string
+  content?: unknown
   format: string
   metadata: { duration_seconds: number; sample_rate_hz: number }
 }
@@ -57,15 +57,28 @@ type Plugin = {
   error: string
   enabled: boolean
   tools: string[]
-  player:boolean
-  configurable:boolean
-  network:boolean
-  paid:boolean
+  player: boolean
+  configurable: boolean
+  network: boolean
+  paid: boolean
 }
-type Approval = {id:string;plugin:string;provider:string;tool:string;endpoints:string[];cost:string;paid:boolean;network:boolean;inputs:{name:string;id:string;type:string}[];params:Record<string,unknown>}
+type Approval = {
+  id: string
+  plugin: string
+  provider: string
+  tool: string
+  endpoints: string[]
+  cost: string
+  paid: boolean
+  network: boolean
+  inputs: { name: string; id: string; type: string }[]
+  params: Record<string, unknown>
+  options: Record<string, unknown>
+}
 type Info = {
-  player:string
-  players:string[]
+  extendedImports: boolean
+  player: string
+  players: string[]
   model: string
   configured: boolean
   keySource: string
@@ -81,11 +94,16 @@ interface Bridge {
     model: string,
     value: string,
   ): Promise<{ error?: string; persisted?: boolean }>
-  state(session: string): Promise<{ tasks: Task[]; active: string;approval:Approval|null }>
-  plugin_page(id:string):Promise<Page>
-  save_plugin(id:string,values:Page['values']):Promise<{error?:string;temporary?:boolean}>
-  select_player(id:string):Promise<string>
-  decide(token:string,allow:boolean):Promise<void>
+  state(
+    session: string,
+  ): Promise<{ tasks: Task[]; active: string; approval: Approval | null }>
+  plugin_page(id: string): Promise<Page>
+  save_plugin(
+    id: string,
+    values: Page['values'],
+  ): Promise<{ error?: string; temporary?: boolean }>
+  select_player(id: string): Promise<string>
+  decide(token: string, allow: boolean): Promise<void>
   toggle(id: string, enabled: boolean): Promise<void>
   choose(session: string): Promise<{ items: AudioFile[]; error?: string }>
   discard(id: string): Promise<void>
@@ -106,24 +124,26 @@ const fresh = () =>
     .getRandomValues(new Uint8Array(8))
     .reduce((s, n) => s + n.toString(16).padStart(2, '0'), '')
 const info = ref<Info>()
-const approval=ref<Approval|null>(null)
-const editing=ref<{plugin:Plugin;page:Page}>()
-async function settings(plugin:Plugin){
-  editing.value={plugin,page:await bridge().plugin_page(plugin.id)}
+const approval = ref<Approval | null>(null)
+const editing = ref<{ plugin: Plugin; page: Page }>()
+async function settings(plugin: Plugin) {
+  editing.value = { plugin, page: await bridge().plugin_page(plugin.id) }
 }
-async function selectPlayer(event:Event){
-  const message=await bridge().select_player((event.target as HTMLSelectElement).value)
+async function selectPlayer(event: Event) {
+  const message = await bridge().select_player(
+    (event.target as HTMLSelectElement).value,
+  )
   await readPosition()
   await load()
-  if(message)notify(message)
+  if (message) notify(message)
 }
-async function decide(allow:boolean){
-  const token=approval.value?.id
-  if(!token)return
-  await bridge().decide(token,allow)
-  if(approval.value?.id===token)approval.value=null
+async function decide(allow: boolean) {
+  const token = approval.value?.id
+  if (!token) return
+  await bridge().decide(token, allow)
+  if (approval.value?.id === token) approval.value = null
 }
-function saved(message:string){
+function saved(message: string) {
   closePanel()
   notify(message)
 }
@@ -160,7 +180,7 @@ const canSave = computed(
     (apiKey.value.trim() || (canReuse.value && !apiKey.value)),
 )
 function closePanel() {
-  editing.value=undefined
+  editing.value = undefined
   if (saving.value) return
   apiKey.value = ''
   reveal.value = false
@@ -245,7 +265,7 @@ async function refresh(bottom = false) {
   const state = await bridge().state(id)
   if (id !== session.value) return
   const finished = active.value && !state.active
-  approval.value=state.approval
+  approval.value = state.approval
   active.value = state.active
   tasks.value = state.tasks
   if (finished) {
@@ -336,7 +356,8 @@ function sources(t: Task) {
 }
 function outputs(t: Task) {
   // 尚在编辑时先隐藏成果卡片，以免把最后一个中间文件当成最终导出。
-  if (['排队中', '规划中', '重新规划', '执行中','等待授权'].includes(t.status)) return []
+  if (['排队中', '规划中', '重新规划', '执行中', '等待授权'].includes(t.status))
+    return []
   return t.files.filter((a) => a.type === 'audio' && !t.selected.includes(a.id))
 }
 onMounted(() => {
@@ -417,8 +438,13 @@ onMounted(() => {
       <article v-for="t in tasks" :key="t.id">
         <div class="question">{{ t.prompt }}</div>
         <div class="sources">
-          <button v-for="a in sources(t)" @click="play(a.id)">
-            <component :is="playing === a.id ? Square : Play" />{{ a.name }}
+          <button
+            v-for="a in sources(t)"
+            @click="a.type === 'audio' ? play(a.id) : reuse(a)"
+          >
+            <component
+              :is="a.type !== 'audio' ? Plus : playing === a.id ? Square : Play"
+            />{{ a.name }}
           </button>
         </div>
         <template v-for="a in sources(t)">
@@ -437,7 +463,9 @@ onMounted(() => {
             <div
               class="progress"
               v-if="
-                ['排队中', '规划中', '重新规划', '执行中','等待授权'].includes(t.status)
+                ['排队中', '规划中', '重新规划', '执行中', '等待授权'].includes(
+                  t.status,
+                )
               "
             >
               <LoaderCircle class="spin" />{{
@@ -461,9 +489,29 @@ onMounted(() => {
               </div>
               <small>任务 {{ t.id }}</small>
             </details>
-            <div class="other-result" v-for="a in t.files.filter(x=>x.type!=='audio')" :key="a.id">
-              <details><summary>{{a.name}}</summary><pre>{{typeof a.content==='string'?a.content:JSON.stringify(a.content,null,2)}}</pre></details>
-              <button v-if="a.file_id" title="另存为" @click="async()=>notify(await bridge().export(session,a.id))"><Download/></button>
+            <div
+              class="other-result"
+              v-for="a in t.files.filter((x) => x.type !== 'audio')"
+              :key="a.id"
+            >
+              <details>
+                <summary>{{ a.name }}</summary>
+                <pre>{{
+                  typeof a.content === 'string'
+                    ? a.content
+                    : JSON.stringify(a.content, null, 2)
+                }}</pre>
+              </details>
+              <button title="作为下一次输入" @click="reuse(a)"><Plus /></button>
+              <button
+                v-if="a.file_id"
+                title="另存为"
+                @click="
+                  async () => notify(await bridge().export(session, a.id))
+                "
+              >
+                <Download />
+              </button>
             </div>
             <div v-for="a in outputs(t).slice(-1)" class="output">
               <button class="listen" @click="play(a.id)" title="试听或停止">
@@ -501,7 +549,15 @@ onMounted(() => {
                     <component :is="playing === a.id ? Square : Play" />{{
                       a.name
                     }}</button
-                  ><button @click="reuse(a)"><Plus /></button><button title="另存为" @click="async()=>notify(await bridge().export(session,a.id))"><Download/></button>
+                  ><button @click="reuse(a)"><Plus /></button
+                  ><button
+                    title="另存为"
+                    @click="
+                      async () => notify(await bridge().export(session, a.id))
+                    "
+                  >
+                    <Download />
+                  </button>
                 </div>
                 <SeekBar
                   v-if="playing === a.id"
@@ -544,7 +600,7 @@ onMounted(() => {
         ></textarea>
         <div class="actions">
           <button @click="choose" :disabled="sending">
-            <Paperclip />添加音频
+            <Paperclip />{{ info?.extendedImports ? '添加素材' : '添加音频' }}
           </button>
           <button
             class="send"
@@ -598,12 +654,29 @@ onMounted(() => {
           <X />
         </button>
       </div>
-      <PluginSettings v-if="editing" :plugin="editing.plugin.id" :page="editing.page" @close="editing=undefined" @saved="saved" />
+      <PluginSettings
+        v-if="editing"
+        :plugin="editing.plugin.id"
+        :page="editing.page"
+        @close="editing = undefined"
+        @saved="saved"
+      />
       <template v-else-if="panel === '插件管理'">
         <div class="row">
           <label for="player-chooser">默认播放器</label>
-          <select id="player-chooser" :value="info?.player" @change="selectPlayer">
-            <option v-for="player in info?.plugins.filter(p=>info?.players.includes(p.id))" :value="player.id">{{player.name}}</option>
+          <select
+            id="player-chooser"
+            :value="info?.player"
+            @change="selectPlayer"
+          >
+            <option
+              v-for="player in info?.plugins.filter((p) =>
+                info?.players.includes(p.id),
+              )"
+              :value="player.id"
+            >
+              {{ player.name }}
+            </option>
           </select>
         </div>
         <div v-for="p in info?.plugins" class="plugin">
@@ -612,17 +685,36 @@ onMounted(() => {
               >{{ p.name }} <small>v{{ p.version }}</small></strong
             >
             <div class="plugin-actions">
-            <button v-if="p.configurable && p.enabled && !p.error" :data-plugin="p.id" @click="settings(p)">设置</button>
-            <button v-if="p.id!=='player'"
-              :aria-label="p.name"
-              role="switch"
-              :aria-checked="info?.settings[p.id] ?? p.enabled"
-              @click="toggle(p)"
-            >
-              <em />
-            </button></div>
+              <button
+                v-if="p.configurable && p.enabled && !p.error"
+                :data-plugin="p.id"
+                @click="settings(p)"
+              >
+                设置
+              </button>
+              <button
+                v-if="p.id !== 'player'"
+                :aria-label="p.name"
+                role="switch"
+                :aria-checked="info?.settings[p.id] ?? p.enabled"
+                @click="toggle(p)"
+              >
+                <em />
+              </button>
+            </div>
           </div>
-          <p>{{ p.error || (p.enabled ? (p.player ? (p.id===info?.player?'使用中':'可选播放器') : p.tools.join(' · ')) : '未启用') }}{{ p.network?' · 联网':'' }}{{ p.paid?' · 付费':'' }}</p>
+          <p>
+            {{
+              p.error ||
+              (p.enabled
+                ? p.player
+                  ? p.id === info?.player
+                    ? '使用中'
+                    : '可选播放器'
+                  : p.tools.join(' · ')
+                : '未启用')
+            }}{{ p.network ? ' · 联网' : '' }}{{ p.paid ? ' · 付费' : '' }}
+          </p>
           <p v-if="(info?.settings[p.id] ?? p.enabled) !== p.enabled">
             重启后生效
           </p>
@@ -703,16 +795,34 @@ onMounted(() => {
     </section>
   </div>
   <div v-if="approval" class="shade consent">
-    <section class="dialog" role="alertdialog" aria-modal="true" aria-label="确认插件调用">
-      <h2>{{approval.paid?'确认付费调用':'确认联网调用'}}</h2>
-      <p>{{approval.plugin}} · {{approval.tool}}</p>
-      <strong>{{approval.provider}} · 1 次</strong>
-      <p v-for="url in approval.endpoints">{{url}}</p>
-      <p>预计费用 · {{approval.cost}}</p>
-      <p>{{approval.network?'将发送以下输入和参数':'将处理以下输入和参数'}}</p>
-      <p v-for="a in approval.inputs">{{a.name}} · {{a.type}} · {{a.id}}</p>
-      <pre>{{JSON.stringify(approval.params,null,2)}}</pre>
-      <div class="key-actions"><button @click="decide(false)">拒绝</button><button type="submit" @click="decide(true)">仅允许本次</button></div>
+    <section
+      class="dialog"
+      role="alertdialog"
+      aria-modal="true"
+      aria-label="确认插件调用"
+    >
+      <h2>{{ approval.paid ? '确认付费调用' : '确认联网调用' }}</h2>
+      <p>{{ approval.plugin }} · {{ approval.tool }}</p>
+      <strong>{{ approval.provider }} · 1 次</strong>
+      <p v-for="url in approval.endpoints">{{ url }}</p>
+      <p>预计费用 · {{ approval.cost }}</p>
+      <p>
+        {{ approval.network ? '将发送以下输入和参数' : '将处理以下输入和参数' }}
+      </p>
+      <p v-for="a in approval.inputs">
+        {{ a.name }} · {{ a.type }} · {{ a.id }}
+      </p>
+      <pre>{{
+        JSON.stringify(
+          { 参数: approval.params, 设置: approval.options },
+          null,
+          2,
+        )
+      }}</pre>
+      <div class="key-actions">
+        <button @click="decide(false)">拒绝</button
+        ><button type="submit" @click="decide(true)">仅允许本次</button>
+      </div>
     </section>
   </div>
 </template>

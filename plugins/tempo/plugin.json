@@ -1,2 +1,19 @@
-{"id":"tempo","name":"速度估算","version":"0.2.0","api":2,"network":false,"paid":false,
-"settings":[{"key":"seconds","type":"number","label":"分析时长上限（秒）","min":5,"max":300,"default":90,"required":true}]}
+{
+  "id": "tempo",
+  "name": "速度估算",
+  "version": "0.2.0",
+  "api": 2,
+  "network": false,
+  "paid": false,
+  "settings": [
+    {
+      "key": "seconds",
+      "type": "number",
+      "label": "分析时长上限（秒）",
+      "min": 5,
+      "max": 300,
+      "default": 90,
+      "required": true
+    }
+  ]
+}
