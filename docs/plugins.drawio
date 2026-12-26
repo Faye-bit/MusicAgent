@@ -1,0 +1,154 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="插件扩展" id="plugins">
+    <mxGraphModel pageWidth="1200" pageHeight="720" grid="1">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell parent="1" id="paper" vertex="1" style="rounded=0;fillColor=white;strokeColor=none;">
+          <mxGeometry x="0" y="0" width="1200" height="720" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="title" vertex="1" value="插件扩展架构与调用关系" style="text;align=center;verticalAlign=middle;fontSize=28;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="50" y="26" width="1100" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="layer0" vertex="1" style="rounded=0;fillColor=#f1f2f3;strokeColor=#86909a;">
+          <mxGeometry x="24" y="88" width="1152" height="148" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="legend0" vertex="1" value="桌面界面" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="30" y="144" width="150" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="layer1" vertex="1" style="rounded=0;fillColor=#d6dadd;strokeColor=#86909a;">
+          <mxGeometry x="24" y="302" width="1152" height="148" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="legend1" vertex="1" value="主程序" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="30" y="358" width="150" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="layer2" vertex="1" style="rounded=0;fillColor=#e6e8ea;strokeColor=#86909a;">
+          <mxGeometry x="24" y="516" width="1152" height="148" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="legend2" vertex="1" value="插件实现" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="30" y="572" width="150" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b00" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="205" y="112" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b00name" vertex="1" value="对话与任务" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="208" y="128" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b00sub" vertex="1" value="自然语言请求、授权确认" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="208" y="164" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b01" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="205" y="326" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b01name" vertex="1" value="任务执行器" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="208" y="342" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b01sub" vertex="1" value="校验参数、确认费用、保存结果" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="208" y="378" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b02" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="205" y="540" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b02name" vertex="1" value="工具插件" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="208" y="556" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b02sub" vertex="1" value="音频编辑、速度估算、远程示例" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="208" y="592" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="a0" parent="1" edge="1" source="b00" target="b01" style="endArrow=block;strokeWidth=2;strokeColor=#427DAA;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="a0text" vertex="1" value="提交任务" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#2A638E;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="359" y="251" width="138" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="b0" parent="1" edge="1" source="b01" target="b02" style="endArrow=block;strokeWidth=2;strokeColor=#427DAA;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b0text" vertex="1" value="按计划调用" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#2A638E;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="359" y="465" width="138" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b10" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="527" y="112" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b10name" vertex="1" value="插件管理" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="530" y="128" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b10sub" vertex="1" value="启停插件、编辑设置" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="530" y="164" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b11" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="527" y="326" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b11name" vertex="1" value="配置管理" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="530" y="342" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b11sub" vertex="1" value="校验字段、分开保存密钥" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="530" y="378" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b12" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="527" y="540" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b12name" vertex="1" value="插件设置" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="530" y="556" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b12sub" vertex="1" value="自动表单、独立设置页" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="530" y="592" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" parent="1" edge="1" source="b10" target="b11" style="endArrow=block;strokeWidth=2;strokeColor=#427DAA;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="a1text" vertex="1" value="读写配置" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#2A638E;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="681" y="251" width="138" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="b1" parent="1" edge="1" source="b11" target="b12" style="endArrow=block;strokeWidth=2;strokeColor=#427DAA;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b1text" vertex="1" value="提供配置数据" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#2A638E;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="681" y="465" width="138" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b20" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="849" y="112" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b20name" vertex="1" value="试听控件" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="852" y="128" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b20sub" vertex="1" value="播放、停止、进度跳转" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="852" y="164" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b21" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="849" y="326" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b21name" vertex="1" value="播放器选择" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="852" y="342" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b21sub" vertex="1" value="读取默认选项、创建播放实例" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="852" y="378" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b22" vertex="1" style="rounded=0;fillColor=white;strokeColor=#495463;">
+          <mxGeometry x="849" y="540" width="290" height="100" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b22name" vertex="1" value="播放器插件" style="text;align=center;verticalAlign=middle;fontSize=21;fontColor=#222c36;fontStyle=1;fontFamily=PingFang SC;">
+          <mxGeometry x="852" y="556" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b22sub" vertex="1" value="标准播放、循环播放" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="852" y="592" width="284" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" parent="1" edge="1" source="b20" target="b21" style="endArrow=block;strokeWidth=2;strokeColor=#427DAA;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="a2text" vertex="1" value="发送播放请求" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#2A638E;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="1003" y="251" width="138" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="b2" parent="1" edge="1" source="b21" target="b22" style="endArrow=block;strokeWidth=2;strokeColor=#427DAA;exitX=0.5;exitY=1;entryX=0.5;entryY=0;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="b2text" vertex="1" value="调用选定实现" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#2A638E;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="1003" y="465" width="138" height="36" as="geometry" />
+        </mxCell>
+        <mxCell parent="1" id="foot" vertex="1" value="插件管理器在启动时读取清单，只加载已启用的插件。" style="text;align=center;verticalAlign=middle;fontSize=16;fontColor=#222c36;fontStyle=0;fontFamily=PingFang SC;">
+          <mxGeometry x="50" y="673" width="1100" height="36" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
