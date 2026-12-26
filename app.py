@@ -9,11 +9,12 @@ from copy import copy
 from pathlib import Path
 
 import webview
-from AppKit import NSSound
 from dotenv import dotenv_values
 from keyring.backends.macOS import Keyring
 
 from core.agent import Planner, process, service_base
+from core.approval import Approval
+from core.preferences import Preferences
 from core.contracts import inspect_audio, uid
 from core.plugins import ROOT, Registry
 from core.store import Store, Task
@@ -28,7 +29,7 @@ SERVICE = "MusicAgent LLM"
 class Desktop:
     def __init__(self, base=DATA, *, vault=None, config=None, profile_dir=None):
         self._db = Store(base)
-        self._registry = Registry(self._db.enabled())
+
         if config is None:
             config = {**dotenv_values(ROOT / ".env"), **os.environ}
         self._planner = Planner(config)
@@ -54,6 +55,12 @@ class Desktop:
             # 损坏的配置需要重新填写，避免静默改用另一家服务。
             self._planner.base, self._planner.model, self._planner.key = "", "", None
         self._vault = vault if vault is not None else Keyring()
+        self._preferences=Preferences(base/"plugins",self._vault)
+        self._registry=Registry(self._db.enabled(),preferences=self._preferences)
+        self._approval=Approval()
+        self._player_file=base/"player.txt"
+        choice=self._player_file.read_text().strip() if self._player_file.is_file() else "player"
+        self._player_id=choice if choice in self._registry.players else "player"
         self._key_source = "环境配置" if self._planner.key else "未配置"
         try:
             saved = self._planner.base and self._vault.get_password(SERVICE, self._planner.base)
@@ -113,6 +120,8 @@ class Desktop:
             base=self._planner.base,
             configured=bool(self._planner.key),
             plugins=self._registry.entries,
+            player=self._player_id,
+            players=list(self._registry.players),
             settings=self._db.enabled(),
             sessions=self._db.sessions(),
         )
@@ -121,6 +130,7 @@ class Desktop:
         return dict(
             tasks=[t.model_dump() for t in self._db.history(session)],
             active=self._active,
+            approval=self._approval.current,
         )
 
     def _folder(self, session):
@@ -130,8 +140,38 @@ class Desktop:
         folder.mkdir(exist_ok=True)
         return folder
 
+    def decide(self,token,allow):
+        self._approval.decide(token,allow)
+
+    def plugin_page(self,key):
+        # 不接受页面传入文件名；只从已启用插件的固定位置读取。
+        meta=self._registry.manifests[key]
+        html=""
+        if meta.custom:
+            html=(self._registry.directory/key/"settings.html").read_text()
+        return dict(fields=[f.model_dump() for f in meta.settings],
+                    values=self._preferences.page(meta),html=html)
+
+    def save_plugin(self,key,values):
+        try:
+            temporary=self._preferences.save(self._registry.manifests[key],values)
+            return {"temporary":temporary}
+        except ValueError as exc:
+            return {"error":str(exc)}
+        except Exception:
+            return {"error":"未能保存插件设置"}
+
+    def select_player(self,key):
+        if key not in self._registry.players:
+            return "该播放器不可用"
+        with self._audio_lock:
+            self._stop_audio()
+            self._player_file.write_text(key)
+            self._player_id=key
+        return ""
+
     def toggle(self, key, enabled):
-        if key in [p["id"] for p in self._registry.entries]:
+        if key!="player" and key in [p["id"] for p in self._registry.entries]:
             self._db.toggle(key, bool(enabled))
 
     def choose(self, session):
@@ -194,6 +234,7 @@ class Desktop:
                     task,
                     lambda: self._db.save(session, task),
                     self._stop,
+                    self._approval,
                 )
             finally:
                 with self._lock:
@@ -215,35 +256,41 @@ class Desktop:
                         return path, item.name
         raise ValueError("音频已移除")
 
-    def playback(self):
-        """单独查询系统播放器的实际时间，刷新进度时不用反复读取整个会话。"""
-        with self._audio_lock:
-            if self._player and self._player.isPlaying():
-                return dict(id=self._playing, seconds=self._player.currentTime())
-            self._player = None
-            self._playing = ""
-            return dict(id="", seconds=0)
-
-    def play(self, session, key, seconds=0):
-        # 播放、跳转和停止可能来自不同的桌面桥线程，同一时刻只进行一个操作。
-        with self._audio_lock:
-            if key and key == self._playing and self._player and self._player.isPlaying():
-                self._player.setCurrentTime_(max(0, min(seconds, self._player.duration())))
-                return
-            if self._player:
+    def _stop_audio(self):
+        if self._player:
+            try:
                 self._player.stop()
-                self._player = None
-                self._playing = ""
+            finally:
+                self._player=None
+                self._playing=""
+
+    def playback(self):
+        with self._audio_lock:
+            if self._player:
+                seconds=self._player.position()
+                if seconds is not None:
+                    return dict(id=self._playing,seconds=seconds)
+                self._stop_audio()
+            return dict(id="",seconds=0)
+
+    def play(self,session,key,seconds=0):
+        # 桌面只知道播放器协议。换播放器不需要改动播放按钮或进度条。
+        with self._audio_lock:
+            if key and key==self._playing and self._player and self._player.position() is not None:
+                self._player.seek(seconds)
+                return
+            self._stop_audio()
             if key:
-                path, _ = self._find(session, key)
-                sound = NSSound.alloc().initWithContentsOfFile_byReference_(str(path), True)
-                if not sound:
-                    raise ValueError("无法读取音频")
-                sound.setCurrentTime_(max(0, min(seconds, sound.duration())))
-                if not sound.play():
-                    raise ValueError("无法开始试听")
-                self._player = sound
-                self._playing = key
+                path,_=self._find(session,key)
+                meta=self._registry.manifests[self._player_id]
+                settings=self._preferences.snapshot(meta)
+                self._player=self._registry.players[self._player_id](settings)
+                try:
+                    self._player.start(path,seconds)
+                    self._playing=key
+                except Exception:
+                    self._stop_audio()
+                    raise ValueError("播放器启动失败，请检查设置或切换为标准播放器") from None
 
     def export(self, session, key):
         path, name = self._find(session, key)

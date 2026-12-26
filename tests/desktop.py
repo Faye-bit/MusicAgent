@@ -28,6 +28,8 @@ class Fake:
     key = None
 
     def __call__(self, context):
+        if context["request"]=="授权测试":
+            return Plan(steps=[ToolCall(tool="remote_demo.analyze",params={"text":"测试"})])
         return Plan(
             steps=[
                 ToolCall(
@@ -117,6 +119,25 @@ def check(window, errors):
         until("!document.querySelector('.listen rect')")
         js("document.querySelector('footer button').click()")
         until("!!document.querySelector('[role=switch]')")
+        js("document.querySelector('[data-plugin=tempo]').click()")
+        until("!!document.querySelector('#opt-seconds')")
+        js("const n=document.querySelector('#opt-seconds');n.value='25';n.dispatchEvent(new Event('input'))")
+        js("document.querySelector('.key-actions button[type=submit]').click()")
+        until("!document.querySelector('.shade')")
+        js("document.querySelector('footer button').click()")
+        until("!!document.querySelector('#player-chooser')")
+        js("const select=document.querySelector('#player-chooser');select.value='loop_player';select.dispatchEvent(new Event('change'))")
+        js("document.querySelector('[data-plugin=loop_player]').click()")
+        until("!!document.querySelector('iframe')")
+        time.sleep(.4)
+        js("document.querySelector('.key-actions button[type=submit]').click()")
+        until("!document.querySelector('.shade')")
+        js(f"{slider}.value = Number({slider}.max) - 1; {slider}.dispatchEvent(new Event('change'))")
+        until(f"{slider}.valueAsNumber>20")
+        until(f"{slider}.valueAsNumber<2 && !!document.querySelector('.listen rect')")
+        js("document.querySelector('.listen').click()")
+        js("document.querySelector('footer button').click()")
+        until("!!document.querySelector('[role=switch]')")
         js("document.querySelector('[role=switch]').click()")
         until("document.body.innerText.includes('重启后生效')")
         js("document.querySelector('.dialog button').click()")
@@ -126,6 +147,14 @@ def check(window, errors):
         until(
             "document.querySelector('.output')?.innerText.includes('MP3') && document.querySelector('summary')?.innerText.includes('完成')"
         )
+        if "--live" not in sys.argv:
+            js("const area=document.querySelector('textarea');area.value='授权测试';area.dispatchEvent(new Event('input'))")
+            until("!document.querySelector('.send').disabled")
+            js("document.querySelector('.send').click()")
+            until("!!document.querySelector('.consent')")
+            assert "desktop-test-key" not in js("document.body.innerText")
+            js("document.querySelector('.consent button').click()")
+            until("document.body.innerText.includes('未授权')")
         print("桌面交互通过")
     except Exception:
         errors.append(traceback.format_exc())
@@ -140,10 +169,14 @@ if __name__ == "__main__":
         else:
             vault = Mock()
             vault.get_password.return_value = None
+            Store(Path(tmp)).toggle("remote_demo",True)
             api = Demo(Path(tmp), vault=vault, config={})
+            vault.get_password.return_value="desktop-test-key"
             api._planner = Fake()
         window = create(api)
         errors = []
         webview.start(check, (window, errors))
         assert not errors, errors
         assert not Store(Path(tmp)).enabled()["audio"]
+        assert api.plugin_page("tempo")["values"]["seconds"]==25
+        assert (Path(tmp)/"player.txt").read_text()=="loop_player"

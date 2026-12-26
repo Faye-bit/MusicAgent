@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<style>
+body{font:14px -apple-system,sans-serif;color:#35334a;margin:0;background:#f5f5fc;padding:16px;border-radius:12px}
+label{display:flex;align-items:center;justify-content:space-between}
+input{accent-color:#5956df}
+#volume{width:100%;margin:15px 0 24px}
+output{font-variant-numeric:tabular-nums;color:#514bca}
+</style>
+<label for="volume">试听音量 <output id="percent"></output></label>
+<input id="volume" type="range" min="0" max="100">
+<label>单曲循环 <input id="repeat" type="checkbox"></label>
+<script>
+const slider=document.querySelector('#volume')
+const toggle=document.querySelector('#repeat')
+const show=()=>document.querySelector('#percent').textContent=slider.value+'%'
+window.addEventListener('message',event=>{
+  if(event.source!==parent || event.data.type!=='init')return
+  slider.value=event.data.values.volume
+  toggle.checked=event.data.values.repeat
+  show()
+})
+// 子页面只更新草稿，最终写入仍由主程序的保存按钮触发。
+document.oninput=()=>{
+  show()
+  parent.postMessage({type:'edit',values:{volume:Number(slider.value),repeat:toggle.checked}},'*')
+}
+</script></html>

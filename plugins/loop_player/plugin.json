@@ -1,0 +1,7 @@
+{
+"id":"loop_player","name":"循环播放器","version":"1.0.0","api":2,
+"network":false,"paid":false,"player":true,"custom":true,
+"settings":[
+ {"key":"volume","label":"试听音量","type":"number","min":0,"max":100,"default":70,"required":true},
+ {"key":"repeat","label":"单曲循环","type":"boolean","default":true,"required":true}
+]}
