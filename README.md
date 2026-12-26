@@ -28,10 +28,17 @@ uv venv --python 3.12
 uv pip install -r requirements.lock
 npm --prefix ui ci
 npm --prefix ui run build
-cp -n .env.example .env
 ```
 
-在本地 `.env` 填入 `DEEPSEEK_API_KEY`，保留 `DEEPSEEK_MODEL=deepseek-flash` 和 `DEEPSEEK_BASE_URL=https://api.deepseek.com` 即可使用 DeepSeek V4.1 Flash。配置修改后需要重启。请勿提交密钥。修改 Vue 界面后需重新构建。
+运行 `.venv/bin/python app.py` 打开桌面窗口。修改 Vue 界面后需重新构建。
+
+### 配置 API Key
+
+点击侧栏的 **模型配置** 或右上角的模型名称，粘贴 DeepSeek API Key 并保存。密钥从下一次任务开始生效，无需重启。再次打开表单时，输入新密钥即可替换，已保存的值不会回显。
+
+默认模型为 DeepSeek V4.1 Flash。应用优先读取 macOS 钥匙串，写入失败时会提示新密钥仅在本次运行中有效。保存只检查输入格式，不会向模型服务发起请求。
+
+旧版的环境变量和 `.env` 仍可使用。若界面显示“环境配置”，可直接点击 **将当前密钥存入钥匙串**，原文件保持不变。模型名称和服务地址仍可通过 `DEEPSEEK_MODEL`、`DEEPSEEK_BASE_URL` 调整，修改这两项后需重启。
 
 ## 一句话完成多步剪辑
 
@@ -85,7 +92,7 @@ flowchart TD
 - **本地保存**　无需自建服务器或注册应用账号。SQLite 保存会话和任务记录，音频文件按会话存放在本地工作空间。
 - **任务规划**　通过用户配置的 OpenAI 兼容接口联网调用模型。默认只发送必要的对话、工具说明、文件编号和处理摘要，不发送音频内容或完整本地路径。
 - **使用限制**　模型规划可能产生费用。当前只加载声明为本地免费的工具。一次执行一个任务，取消操作不会撤回已发出的模型请求。执行失败最多重新规划两次。
-- **存储位置**　密钥由本地环境变量或 `.env` 提供。会话和工作副本位于 `~/Library/Application Support/MusicAgent/`，中间文件会保留以便追问。尚未实现自动清理和系统凭据库接入。
+- **存储位置**　会话和工作副本位于 `~/Library/Application Support/MusicAgent/`，中间文件会保留以便追问。尚未实现自动清理。
 
 ## 开发与检查
 

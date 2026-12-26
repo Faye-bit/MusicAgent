@@ -453,3 +453,46 @@ em {
   text-align: center;
   color: #828299;
 }
+.key-form .row:first-child {
+  margin: 20px 0;
+}
+.key-form .row {
+  margin-bottom: 8px;
+}
+.key-field,
+.key-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.key-field {
+  border: 1px solid #dcdce9;
+  padding: 3px 4px 3px 12px;
+  border-radius: 10px;
+}
+.key-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #5956df14;
+}
+.key-field input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  font: inherit;
+  outline: none;
+}
+.key-field button {
+  color: var(--muted);
+}
+.key-actions {
+  margin-top: 20px;
+  justify-content: flex-end;
+}
+.key-actions button[type='submit'] {
+  background: var(--accent);
+  padding: 9px 19px;
+  color: white;
+}
+.dialog .key-error {
+  color: #b14332;
+}

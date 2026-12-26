@@ -5,6 +5,7 @@ import time
 import traceback
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 import webview
 
@@ -23,7 +24,8 @@ class Demo(Desktop):
 
 class Fake:
     model = "demo"
-    key = "test"
+    base = "https://example.invalid"
+    key = None
 
     def __call__(self, context):
         return Plan(
@@ -47,6 +49,22 @@ def check(window, errors):
         raise AssertionError(condition + " " + str(js("document.body.innerText")))
 
     try:
+        if "--live" not in sys.argv:
+            # 测试值只交给模拟钥匙串，既不读取也不覆盖开发机上的真实密钥。
+            until("document.body.innerText.includes('demo')")
+            js("document.querySelector('header button').click()")
+            until("!!document.querySelector('#api-key')")
+            assert js("document.querySelector('#api-key').type") == "password"
+            js(
+                "const input = document.querySelector('#api-key'); input.value='desktop-test-key'; input.dispatchEvent(new Event('input'))"
+            )
+            until("!document.querySelector('.key-actions button[type=submit]').disabled")
+            js("document.querySelector('.key-actions button[type=submit]').click()")
+            until("!document.querySelector('#api-key') && !!document.querySelector('header b.ok')")
+            js("document.querySelector('footer button:last-child').click()")
+            until("!!document.querySelector('#api-key')")
+            assert js("document.querySelector('#api-key').value") == ""
+            js("document.querySelector('.dialog button').click()")
         until("!!document.querySelector('header b.ok')")
         print(js("document.body.innerText"))
         js("document.querySelector('.actions button').click()")
@@ -107,8 +125,12 @@ def check(window, errors):
 
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp:
-        api = Demo(Path(tmp))
-        if "--live" not in sys.argv:
+        if "--live" in sys.argv:
+            api = Demo(Path(tmp))
+        else:
+            vault = Mock()
+            vault.get_password.return_value = None
+            api = Demo(Path(tmp), vault=vault, config={})
             api._planner = Fake()
         window = create(api)
         errors = []

@@ -21,6 +21,8 @@ import {
   FileAudio2,
   ArrowUpRight,
   CircleAlert,
+  Eye,
+  EyeOff,
 } from 'lucide-vue-next'
 
 type AudioFile = {
@@ -56,12 +58,15 @@ type Plugin = {
 type Info = {
   model: string
   configured: boolean
+  keySource: string
+  host: string
   sessions: { id: string; title: string }[]
   plugins: Plugin[]
   settings: Record<string, boolean>
 }
 interface Bridge {
   info(): Promise<Info>
+  save_api_key(value: string): Promise<{ error?: string; persisted?: boolean }>
   state(session: string): Promise<{ tasks: Task[]; active: string }>
   toggle(id: string, enabled: boolean): Promise<void>
   choose(session: string): Promise<{ items: AudioFile[]; error?: string }>
@@ -92,6 +97,56 @@ const prompt = ref(''),
   active = ref(''),
   playing = ref(''),
   position = ref(0)
+// 密钥输入仅用于本次提交，不写入浏览器存储。切换面板时清空。
+const apiKey = ref('')
+const reveal = ref(false)
+const saving = ref(false)
+const keyError = ref('')
+const keyInput = ref<HTMLInputElement>()
+const importCurrent = computed(
+  () =>
+    !apiKey.value &&
+    info.value?.configured &&
+    info.value.keySource !== 'macOS 钥匙串',
+)
+function closePanel() {
+  if (saving.value) return
+  apiKey.value = ''
+  reveal.value = false
+  keyError.value = ''
+  panel.value = ''
+}
+async function configure() {
+  panel.value = '模型配置'
+  await nextTick()
+  keyInput.value?.focus()
+}
+async function saveKey() {
+  if (saving.value) return
+  saving.value = true
+  keyError.value = ''
+  try {
+    const result = await bridge().save_api_key(apiKey.value)
+    if (result.error) {
+      keyError.value = result.error
+      return
+    }
+    apiKey.value = ''
+    reveal.value = false
+    await load()
+    if (!result.persisted) {
+      keyError.value =
+        '无法写入钥匙串。新密钥仅本次运行有效，重启后将重新读取原有配置。'
+      return
+    }
+    panel.value = ''
+    notify('API Key 已保存到 macOS 钥匙串')
+  } catch {
+    keyError.value = '未能确认保存结果，请重试。'
+  } finally {
+    saving.value = false
+  }
+}
 const sending = ref(false),
   cancelling = ref(false),
   scroll = ref<HTMLElement>(),
@@ -171,6 +226,10 @@ function reuse(a: AudioFile) {
 // 提交只发送素材编号，界面无需读取二进制音频或访问模型密钥。
 async function send() {
   if (busy.value || !prompt.value.trim()) return
+  if (!info.value?.configured) {
+    await configure()
+    return
+  }
   sending.value = true
   try {
     const error = await bridge().submit(
@@ -227,7 +286,7 @@ onMounted(() => {
   async function ready() {
     await load()
     await refresh()
-    // 空闲时不轮询磁盘，只在执行任务和试听期间读取状态。
+    // 仅在任务执行时读取会话，试听进度单独更新。
     setInterval(() => {
       if (active.value) refresh()
     }, 500)
@@ -261,13 +320,13 @@ onMounted(() => {
     </nav>
     <footer>
       <button @click="panel = '插件管理'"><Blocks />插件管理</button>
-      <button @click="panel = '模型配置'"><Settings2 />模型配置</button>
+      <button @click="configure"><Settings2 />模型配置</button>
     </footer>
   </aside>
   <main :class="{ empty: !tasks.length }">
     <header>
       <span>{{ current?.title || '新会话' }}</span>
-      <button @click="panel = '模型配置'">
+      <button @click="configure">
         <b :class="{ ok: info?.configured }"></b>{{ info?.model || '连接中' }}
       </button>
     </header>
@@ -462,11 +521,18 @@ onMounted(() => {
     </div>
     <div class="toast" v-if="notice">{{ notice }}</div>
   </main>
-  <div v-if="panel" class="shade" @click.self="panel = ''">
+  <div
+    v-if="panel"
+    class="shade"
+    @click.self="closePanel"
+    @keydown.esc="closePanel"
+  >
     <section class="dialog">
       <div class="row">
         <h2>{{ panel }}</h2>
-        <button @click="panel = ''"><X /></button>
+        <button @click="closePanel" :disabled="saving" aria-label="关闭">
+          <X />
+        </button>
       </div>
       <template v-if="panel === '插件管理'">
         <div v-for="p in info?.plugins" class="plugin">
@@ -489,19 +555,55 @@ onMounted(() => {
         </div>
         <p>插件与应用共享本机权限，请仅启用可信插件。</p>
       </template>
-      <template v-else>
+      <form v-else-if="info" class="key-form" @submit.prevent="saveKey">
         <div class="row">
-          <span>规划模型</span><strong>{{ info?.model }}</strong>
+          <strong>{{ info.model }}</strong
+          ><small>{{ info.host }}</small>
         </div>
         <div class="row">
-          <span>API 密钥</span
-          ><strong>{{ info?.configured ? '已配置' : '未配置' }}</strong>
+          <label for="api-key">API Key</label>
+          <small>{{ info.keySource }}</small>
         </div>
-        <p>在项目的 .env 文件中修改配置后重启应用。</p>
+        <div class="key-field">
+          <input
+            id="api-key"
+            ref="keyInput"
+            v-model="apiKey"
+            :type="reveal ? 'text' : 'password'"
+            autocomplete="off"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            :disabled="saving"
+            :placeholder="
+              info.configured ? '输入新密钥以替换当前密钥' : '粘贴 API Key'
+            "
+          />
+          <button
+            type="button"
+            :aria-label="reveal ? '隐藏密钥' : '显示密钥'"
+            @click="reveal = !reveal"
+          >
+            <component :is="reveal ? EyeOff : Eye" />
+          </button>
+        </div>
+        <p v-if="keyError" class="key-error" role="alert">{{ keyError }}</p>
         <p>
-          规划会将对话、工具说明和音频属性发送给模型服务，可能产生费用。音频文件保留在本机。
+          规划时会向模型服务发送对话、工具说明和音频属性，可能产生费用。音频留在本机。
         </p>
-      </template>
+        <div class="key-actions">
+          <button type="button" :disabled="saving" @click="closePanel">
+            取消
+          </button>
+          <button
+            type="submit"
+            :disabled="saving || (!apiKey.trim() && !importCurrent)"
+          >
+            <LoaderCircle v-if="saving" class="spin" />
+            {{ importCurrent ? '将当前密钥存入钥匙串' : '保存' }}
+          </button>
+        </div>
+      </form>
     </section>
   </div>
 </template>

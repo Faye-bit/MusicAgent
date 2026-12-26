@@ -1,14 +1,17 @@
-"""macOS 桌面入口。只向前端暴露任务操作，密钥与真实路径留在 Python 侧。"""
+"""macOS 桌面入口。只向前端暴露任务操作，不向前端返回已保存的密钥或文件路径。"""
 
 import os
 import re
 import shutil
 import threading
+from copy import copy
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import webview
 from AppKit import NSSound
 from dotenv import dotenv_values
+from keyring.backends.macOS import Keyring
 
 from core.agent import Planner, process
 from core.contracts import inspect_audio, uid
@@ -18,11 +21,29 @@ from core.store import Store, Task
 DATA = Path.home() / "Library/Application Support/MusicAgent"
 
 
+# 用服务地址区分密钥，避免切换模型服务后误用原来的钥匙串条目。
+SERVICE = "MusicAgent LLM"
+
+
 class Desktop:
-    def __init__(self, base=DATA):
+    def __init__(self, base=DATA, *, vault=None, config=None):
         self._db = Store(base)
         self._registry = Registry(self._db.enabled())
-        self._planner = Planner({**dotenv_values(ROOT / ".env"), **os.environ})
+        if config is None:
+            config = {**dotenv_values(ROOT / ".env"), **os.environ}
+        self._planner = Planner(config)
+        self._vault = vault if vault is not None else Keyring()
+        self._key_source = "环境配置" if self._planner.key else "未配置"
+        try:
+            saved = self._vault.get_password(SERVICE, self._planner.base)
+        except Exception:
+            # 钥匙串锁定时仍能打开应用、查看历史或重新输入临时密钥。
+            saved = None
+            if not self._planner.key:
+                self._key_source = "无法读取钥匙串"
+        if saved:
+            self._planner.key = saved
+            self._key_source = "macOS 钥匙串"
         self._lock = threading.Lock()
         self._active = ""
         self._stop = threading.Event()
@@ -31,9 +52,27 @@ class Desktop:
         self._playing = ""
         self._draft = {}
 
+    def save_api_key(self, value):
+        """空值表示将旧配置迁入钥匙串，不需要把原来的密钥传给网页。"""
+        with self._lock:
+            key = self._planner.key if value == "" else value.strip()
+            if not key or not re.fullmatch(r"[!-~]{1,1024}", key):
+                return {"error": "请输入有效的 API Key，不能包含空格或换行。"}
+            try:
+                self._vault.set_password(SERVICE, self._planner.base, key)
+                persisted = True
+            except Exception:
+                # 系统拒绝写入时仅更新内存。异常信息和密钥均不进入日志或会话。
+                persisted = False
+            self._planner.key = key
+            self._key_source = "macOS 钥匙串" if persisted else "仅本次运行"
+            return {"persisted": persisted}
+
     def info(self):
         return dict(
             model=self._planner.model,
+            keySource=self._key_source,
+            host=urlsplit(self._planner.base).hostname,
             configured=bool(self._planner.key),
             plugins=self._registry.entries,
             settings=self._db.enabled(),
@@ -102,6 +141,8 @@ class Desktop:
             self._db.save(session, task)
             for a in files:
                 self._draft.pop(a.id, None)
+            # 当前任务及其可能的重新规划共用提交时的配置，之后的修改从下一次任务生效。
+            planner = copy(self._planner)
             self._active = session
             self._stop.clear()
 
@@ -109,7 +150,7 @@ class Desktop:
             try:
                 process(
                     self._registry,
-                    self._planner,
+                    planner,
                     folder,
                     history + [task],
                     task,

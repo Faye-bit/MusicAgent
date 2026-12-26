@@ -27,7 +27,7 @@ class Planner:
 
     def __call__(self, context):
         if not self.key:
-            raise RuntimeError("请在项目 .env 中填写 DEEPSEEK_API_KEY 后重启")
+            raise RuntimeError("请在「模型配置」中填写 API Key")
         if not self.base.startswith("https://"):
             raise RuntimeError("模型服务地址必须使用 HTTPS")
         payload = dict(
@@ -51,6 +51,8 @@ class Planner:
             data = response.json()["choices"][0]["message"]["content"]
             return Plan.model_validate_json(data)
         except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 401:
+                raise RuntimeError("模型服务认证失败，请在「模型配置」中检查 API Key") from None
             raise RuntimeError(
                 f"模型服务返回 {exc.response.status_code}，请检查配置、余额和限流"
             ) from None
