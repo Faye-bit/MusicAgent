@@ -1,0 +1,73 @@
+{
+  "id": "mureka",
+  "name": "腾讯云 TokenHub",
+  "version": "1.0.0",
+  "api": 2,
+  "network": true,
+  "paid": true,
+  "provider": "腾讯云 TokenHub",
+  "cost": "约 0.33 元 / 首，以腾讯云实际账单为准",
+  "capabilities": [
+    "tools",
+    "settings"
+  ],
+  "settings": [
+    {
+      "key": "endpoint",
+      "label": "纯音乐生成接口地址",
+      "type": "url",
+      "default": "https://tokenhub.tencentmaas.com/v1/wand/mureka-music/instrumental-generation",
+      "required": true
+    },
+    {
+      "key": "token",
+      "label": "TokenHub API Key",
+      "type": "password",
+      "required": true
+    }
+  ],
+  "extensions": [],
+  "tools": [
+    {
+      "tool": "mureka.instrumental",
+      "usage": "按 prompt 生成一首无人声纯音乐",
+      "music": {
+        "id": "mureka-music-v9",
+        "name": "Mureka V9",
+        "aliases": [
+          "Mureka"
+        ]
+      },
+      "inputs": [
+        0,
+        0
+      ],
+      "types": [],
+      "formats": [],
+      "outputs": {
+        "audio": "audio"
+      },
+      "params": {
+        "additionalProperties": false,
+        "description": "规划器只能描述听感，不负责选择服务地址、凭据或购买数量。",
+        "properties": {
+          "prompt": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "MusicPrompt",
+        "type": "object"
+      },
+      "title": "生成纯音乐 · Mureka V9",
+      "retry_safe": false,
+      "auto_targets": []
+    }
+  ]
+}

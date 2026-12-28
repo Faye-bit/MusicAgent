@@ -263,6 +263,7 @@ textarea::placeholder {
   height: 21px;
 }
 .examples {
+  flex-wrap: wrap;
   gap: 12px;
   margin: 20px auto;
   justify-content: center;
@@ -517,6 +518,14 @@ em {
 }
 .plugin .row {
   margin: 2px 0;
+  gap: 10px;
+}
+.plugin-actions {
+  flex: none;
+}
+.plugin > small, .plugin > p {
+  display: block;
+  line-height: 1.55;
 }
 .plugin p {
   margin: 2px 0;
@@ -534,6 +543,10 @@ pre {
 .other-result details {
   max-width: 100%;
 }
+#music-model {
+  max-width: 62%;
+}
 .consent {
+  overflow-wrap: anywhere;
   z-index: 3;
 }

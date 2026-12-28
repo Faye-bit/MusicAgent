@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 820" width="1200" height="820">
+  <rect x="0" y="0" width="1200" height="820" fill="white" stroke="none" />
+  <rect x="30" y="16" width="1140" height="56" fill="none" stroke="none" />
+  <text x="600.0" y="53.52" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="28" font-weight="600">任务执行与恢复</text>
+  <rect x="32" y="84" width="1136" height="112" fill="#EFF1F3" stroke="#86909A" />
+  <rect x="42" y="98" width="118" height="84" fill="none" stroke="none" />
+  <text x="101.0" y="146.8" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="20" font-weight="600">规划</text>
+  <rect x="164" y="98" width="340" height="84" fill="#E3F0FA" stroke="#427DAA" />
+  <text x="334.0" y="134.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">读取原始请求、已完成步骤</text>
+  <text x="334.0" y="158.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">和本次补充回答</text>
+  <rect x="754" y="98" width="386" height="84" fill="#FFFAEF" stroke="#B89455" />
+  <text x="947.0" y="134.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">暂停并保存原任务</text>
+  <text x="947.0" y="158.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">补充后继续规划</text>
+  <path d="M504 140 L754 140" stroke="#427DAA" stroke-width="2" />
+  <path d="M754 140 l-12 -6 v12 Z" fill="#427DAA" />
+  <rect x="534" y="103" width="190" height="32" fill="none" stroke="none" />
+  <text x="629.0" y="124.44" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="16" font-weight="400">信息不足</text>
+  <rect x="32" y="227" width="1136" height="112" fill="#EFF1F3" stroke="#86909A" />
+  <rect x="42" y="241" width="118" height="84" fill="none" stroke="none" />
+  <text x="101.0" y="289.8" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="20" font-weight="600">准备</text>
+  <rect x="164" y="241" width="340" height="84" fill="#E3F0FA" stroke="#427DAA" />
+  <text x="334.0" y="277.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">解析素材编号，按需复制</text>
+  <text x="334.0" y="301.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">历史文件并校验输入</text>
+  <rect x="754" y="241" width="386" height="84" fill="#FFFAEF" stroke="#B89455" />
+  <text x="947.0" y="277.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">尝试一次本地无损转换</text>
+  <text x="947.0" y="301.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">校验后交给原步骤</text>
+  <path d="M504 283 L754 283" stroke="#427DAA" stroke-width="2" />
+  <path d="M754 283 l-12 -6 v12 Z" fill="#427DAA" />
+  <rect x="534" y="246" width="190" height="32" fill="none" stroke="none" />
+  <text x="629.0" y="267.44" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="16" font-weight="400">格式不兼容</text>
+  <path d="M334 182 L334 241" stroke="#427DAA" stroke-width="2" />
+  <path d="M334 241 l-6 -12 h12 Z" fill="#427DAA" />
+  <rect x="32" y="370" width="1136" height="112" fill="#EFF1F3" stroke="#86909A" />
+  <rect x="42" y="384" width="118" height="84" fill="none" stroke="none" />
+  <text x="101.0" y="432.8" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="20" font-weight="600">执行</text>
+  <rect x="164" y="384" width="340" height="84" fill="#E3F0FA" stroke="#427DAA" />
+  <text x="334.0" y="420.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">核对参数与授权</text>
+  <text x="334.0" y="444.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">记录付费意图并调用工具</text>
+  <rect x="754" y="384" width="386" height="84" fill="#FFFAEF" stroke="#B89455" />
+  <text x="947.0" y="420.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">仅允许重试一次</text>
+  <text x="947.0" y="444.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">失败则调整剩余计划</text>
+  <path d="M504 426 L754 426" stroke="#427DAA" stroke-width="2" />
+  <path d="M754 426 l-12 -6 v12 Z" fill="#427DAA" />
+  <rect x="534" y="389" width="190" height="32" fill="none" stroke="none" />
+  <text x="629.0" y="410.44" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="16" font-weight="400">安全临时错误</text>
+  <path d="M334 325 L334 384" stroke="#427DAA" stroke-width="2" />
+  <path d="M334 384 l-6 -12 h12 Z" fill="#427DAA" />
+  <rect x="32" y="513" width="1136" height="112" fill="#EFF1F3" stroke="#86909A" />
+  <rect x="42" y="527" width="118" height="84" fill="none" stroke="none" />
+  <text x="101.0" y="575.8" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="20" font-weight="600">登记</text>
+  <rect x="164" y="527" width="340" height="84" fill="#E3F0FA" stroke="#427DAA" />
+  <text x="334.0" y="563.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">校验并保存命名输出</text>
+  <text x="334.0" y="587.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">记录执行信息和请求编号</text>
+  <rect x="754" y="527" width="386" height="84" fill="#FFFAEF" stroke="#B89455" />
+  <text x="947.0" y="563.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">标记为待核实并停止</text>
+  <text x="947.0" y="587.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">禁止重试或重新提交</text>
+  <path d="M504 569 L754 569" stroke="#427DAA" stroke-width="2" />
+  <path d="M754 569 l-12 -6 v12 Z" fill="#427DAA" />
+  <rect x="534" y="532" width="190" height="32" fill="none" stroke="none" />
+  <text x="629.0" y="553.44" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="16" font-weight="400">付费结果未知</text>
+  <path d="M334 468 L334 527" stroke="#427DAA" stroke-width="2" />
+  <path d="M334 527 l-6 -12 h12 Z" fill="#427DAA" />
+  <rect x="32" y="656" width="1136" height="112" fill="#EFF1F3" stroke="#86909A" />
+  <rect x="42" y="670" width="118" height="84" fill="none" stroke="none" />
+  <text x="101.0" y="718.8" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="20" font-weight="600">调度</text>
+  <rect x="164" y="670" width="340" height="84" fill="#E3F0FA" stroke="#427DAA" />
+  <text x="334.0" y="718.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">完成任务或继续下一步</text>
+  <rect x="754" y="670" width="386" height="84" fill="#FFFAEF" stroke="#B89455" />
+  <text x="947.0" y="706.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">重新规划最多两次</text>
+  <text x="947.0" y="730.12" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="18" font-weight="400">用完次数后保留成果并停止</text>
+  <path d="M504 712 L754 712" stroke="#427DAA" stroke-width="2" />
+  <path d="M754 712 l-12 -6 v12 Z" fill="#427DAA" />
+  <rect x="534" y="675" width="190" height="32" fill="none" stroke="none" />
+  <text x="629.0" y="696.44" fill="#222C36" font-family="PingFang SC, sans-serif" text-anchor="middle" font-size="16" font-weight="400">普通失败</text>
+  <path d="M334 611 L334 670" stroke="#427DAA" stroke-width="2" />
+  <path d="M334 670 l-6 -12 h12 Z" fill="#427DAA" />
+</svg>

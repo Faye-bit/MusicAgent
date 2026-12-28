@@ -50,6 +50,7 @@ class PluginTests(unittest.TestCase):
                 lambda: self.db.save("sample", task),
                 Event(),
                 auth,
+                dispatch=lambda current: self.db.dispatch("sample", current),
             )
         auth.ask.assert_called_once()
         self.assertNotIn("Bearer", str(auth.ask.call_args))
@@ -117,13 +118,25 @@ class PluginTests(unittest.TestCase):
             return httpx.Response(
                 200,
                 request=httpx.Request("POST", url),
+                headers={"X-Request-ID": "test-42"},
                 json={"summary": "四个字", "details": {"length": 4}},
             )
 
         task = self.task(True, submit)
         self.assertEqual(task.status, "完成")
+        self.assertEqual(self.db.history("sample")[-1].logs[-1]["request_id"], "test-42")
+        self.assertNotIn("test-42", str(task.summary()))
         self.assertEqual([a.type for a in task.files], ["text", "analysis"])
         self.assertEqual(set(task.logs[-1]["outputs"]), {"details", "summary"})
+
+    def test_unknown_receipt(self):
+        post = Mock(
+            return_value=httpx.Response(502, headers={"X-Request-ID": "id-123"}, text="bad")
+        )
+        task = self.task(True, post)
+        self.assertEqual(task.status, "结果待核实")
+        self.assertEqual(self.db.history("sample")[-1].logs[-1]["request_id"], "id-123")
+        post.assert_called_once()
 
     def test_named_input(self):
         # 模拟第二个工具消费第一步的文本和分析输出，不依赖音频文件。
@@ -158,9 +171,10 @@ class PluginTests(unittest.TestCase):
                 self.folder,
                 [task],
                 task,
-                lambda: None,
+                lambda: self.db.save("sample", task),
                 Event(),
                 auth,
+                dispatch=lambda current: self.db.dispatch("sample", current),
             )
         self.assertEqual(task.reply, "通过")
 

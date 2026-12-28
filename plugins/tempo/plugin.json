@@ -19,5 +19,32 @@
   "capabilities": [
     "tools",
     "settings"
+  ],
+  "extensions": [],
+  "tools": [
+    {
+      "tool": "tempo.estimate",
+      "usage": "估计音频 BPM，按设置分析开头片段",
+      "inputs": [
+        1,
+        1
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {
+        "analysis": "analysis"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "Record",
+        "type": "object"
+      },
+      "title": "估算速度",
+      "retry_safe": true,
+      "auto_targets": []
+    }
   ]
 }

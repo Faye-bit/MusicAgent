@@ -28,5 +28,7 @@
     "playback",
     "player_ui",
     "settings"
-  ]
+  ],
+  "extensions": [],
+  "tools": []
 }

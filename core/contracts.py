@@ -1,5 +1,6 @@
 """规划器和插件共用的约定。模型只能选择编号，磁盘路径由本地程序保管。"""
 
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -23,6 +24,7 @@ class Artifact(Record):
     name: str
     file_id: str | None = None
     content: dict | list | str | None = None
+    role: str | None = None
     metadata: dict = {}
     source: list[str] = []
 
@@ -64,7 +66,20 @@ def inspect_audio(path: Path, name: str, sources=None):
     )
 
 
+class MusicPrompt(Record):
+    """规划器只能描述听感，不负责选择服务地址、凭据或购买数量。"""
+
+    prompt: str = Field(min_length=1, max_length=1024, pattern=r"\S")
+
+
+class MusicModel(Record):
+    id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    aliases: list[str] = []
+
+
 class ToolSpec(Record):
+    music: MusicModel | None = None
     name: str
     title: str
     description: str
@@ -76,6 +91,9 @@ class ToolSpec(Record):
     outputs: dict[str, str] | None = None
     accepts: list[str] = ["audio"]
     formats: list[str] = []
+    # 只有作者明确承诺可重复调用，执行器才会处理临时错误。
+    retry_safe: bool = False
+    auto_targets: list[Literal["wav", "flac"]] = []
 
     @property
     def named(self):
@@ -83,22 +101,56 @@ class ToolSpec(Record):
 
     @model_validator(mode="after")
     def validate_spec(self):
+        if self.music and (
+            self.minimum
+            or self.maximum
+            or self.accepts
+            or self.named != {"audio": "audio"}
+            or self.params is not MusicPrompt
+            or self.retry_safe
+            or self.auto_targets
+        ):
+            raise ValueError("纯音乐工具须仅接收文字描述，返回一份音频且禁止重发")
         if not 0 <= self.minimum <= self.maximum <= 12:
             raise ValueError("输入数量范围无效")
         if not all(k.isidentifier() for k in self.named):
             raise ValueError("输出名称无效")
         return self
 
+    def declaration(self):
+        """插件作者可直接导出这一份清单，避免手写两遍参数约束。"""
+        return dict(
+            self.describe(),
+            title=self.title,
+            retry_safe=self.retry_safe,
+            auto_targets=self.auto_targets,
+        )
+
     def describe(self):
         return dict(
             tool=self.name,
             usage=self.description,
+            **({"music": self.music.model_dump()} if self.music else {}),
             inputs=[self.minimum, self.maximum],
             types=self.accepts,
             formats=self.formats,
             outputs=self.named,
             params=self.params.model_json_schema(),
         )
+
+
+def instrumental(tool: str, model: str, name: str, aliases=()):
+    """每个模型对应一个普通工具，仍由统一插件接口执行和校验。"""
+    return ToolSpec(
+        name=tool,
+        title="生成纯音乐 · " + name,
+        description="按 prompt 生成一首无人声纯音乐",
+        params=MusicPrompt,
+        minimum=0,
+        maximum=0,
+        accepts=[],
+        music=MusicModel(id=model, name=name, aliases=list(aliases)),
+    )
 
 
 class ToolCall(Record):
@@ -115,11 +167,41 @@ class PlaybackCommand(Record):
 
 
 class ToolResult(Record):
+    status: Literal["success", "error", "temporary", "unknown", "save_failed"] = "success"
+    error: str = ""
+    metadata: dict = {}
+    request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:-]{1,160}$")
     playback: PlaybackCommand | None = None
-    outputs: dict[str, Artifact]
-    message: str
+    outputs: dict[str, Artifact] = {}
+    message: str = ""
+
+    @model_validator(mode="after")
+    def check_result(self):
+        if self.status == "success":
+            if self.error:
+                raise ValueError("成功结果不应包含错误")
+        elif not self.error or self.outputs or self.playback:
+            raise ValueError("失败时需要说明原因，不能同时返回成果或播放指令")
+        return self
+
+
+# 同步生成插件可在下载前先交回编号。回调只在当前调用期间有效，不修改旧插件入口。
+generated = ContextVar("generated", default=None)
+
+
+class StepError(ValueError):
+    """只使用主程序提供的公开描述，插件抛出的原始异常不进入任务记录。"""
+
+    def __init__(self, category, message):
+        super().__init__(message)
+        self.category = category
+
+
+class TemporaryFailure(Exception):
+    """插件确认操作未产生结果，可在满足安全条件时再试一次。"""
 
 
 class Plan(Record):
+    clarify: bool | None = None
     steps: list[ToolCall] = Field(default_factory=list, max_length=10)
     reply: str = Field(default="", max_length=1200)

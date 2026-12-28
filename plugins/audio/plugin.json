@@ -7,5 +7,206 @@
   "paid": false,
   "capabilities": [
     "tools"
+  ],
+  "extensions": [],
+  "tools": [
+    {
+      "tool": "audio.clip",
+      "usage": "截取起止秒数之间的片段，输出 WAV",
+      "inputs": [
+        1,
+        1
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {
+        "audio": "audio"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "start": {
+            "minimum": 0,
+            "title": "Start",
+            "type": "number"
+          },
+          "end": {
+            "exclusiveMinimum": 0,
+            "title": "End",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "Clip",
+        "type": "object"
+      },
+      "title": "裁剪",
+      "retry_safe": false,
+      "auto_targets": []
+    },
+    {
+      "tool": "audio.fade",
+      "usage": "开头淡入和结尾淡出的持续秒数，输出 WAV",
+      "inputs": [
+        1,
+        1
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {
+        "audio": "audio"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "fade_in": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Fade In",
+            "type": "number"
+          },
+          "fade_out": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Fade Out",
+            "type": "number"
+          }
+        },
+        "title": "Fade",
+        "type": "object"
+      },
+      "title": "淡入淡出",
+      "retry_safe": false,
+      "auto_targets": []
+    },
+    {
+      "tool": "audio.gain",
+      "usage": "按分贝调整音量，负值降低，输出 WAV",
+      "inputs": [
+        1,
+        1
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {
+        "audio": "audio"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "db": {
+            "maximum": 24,
+            "minimum": -80,
+            "title": "Db",
+            "type": "number"
+          }
+        },
+        "required": [
+          "db"
+        ],
+        "title": "Gain",
+        "type": "object"
+      },
+      "title": "调整音量",
+      "retry_safe": false,
+      "auto_targets": []
+    },
+    {
+      "tool": "audio.concat",
+      "usage": "按输入顺序首尾连接，输出 WAV",
+      "inputs": [
+        2,
+        12
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {
+        "audio": "audio"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "Record",
+        "type": "object"
+      },
+      "title": "拼接",
+      "retry_safe": false,
+      "auto_targets": []
+    },
+    {
+      "tool": "audio.mix",
+      "usage": "从头同时叠加，保留最长时长，输出 WAV",
+      "inputs": [
+        2,
+        12
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {
+        "audio": "audio"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "Record",
+        "type": "object"
+      },
+      "title": "混合",
+      "retry_safe": false,
+      "auto_targets": []
+    },
+    {
+      "tool": "audio.convert",
+      "usage": "导出指定格式，放在编辑结束后",
+      "inputs": [
+        1,
+        1
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {
+        "audio": "audio"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "wav",
+              "mp3",
+              "flac"
+            ],
+            "title": "Format",
+            "type": "string"
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "Convert",
+        "type": "object"
+      },
+      "title": "转换格式",
+      "retry_safe": false,
+      "auto_targets": [
+        "wav",
+        "flac"
+      ]
+    }
   ]
 }

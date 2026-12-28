@@ -35,6 +35,7 @@ def spec(name, title, description, params=Record, many=False):
         title=title,
         description=description,
         params=params,
+        auto_targets=["wav", "flac"] if name == "convert" else [],
         minimum=2 if many else 1,
         maximum=12 if many else 1,
     )
@@ -81,8 +82,23 @@ def run(tool, inputs, p, folder, stop):
         chain += f"concat=n={n}:v=0:a=1" if tool == "audio.concat" else f"amix=inputs={n}"
         args += ["-filter_complex", chain]
     dest = folder / (uid() + "." + fmt)
+    # FFmpeg 依靠最后的扩展名选择格式。写完后去掉临时标记，中断时可安全识别残片。
+    temp = dest.with_suffix(".tmp." + fmt)
     codec = {"mp3": "libmp3lame", "flac": "flac", "wav": "pcm_s16le"}[fmt]
-    args += ["-vn", "-map_metadata", "-1", "-c:a", codec, str(dest)]
+    # 解码或无损转码时保留原始精度，避免把 24 位录音截成 16 位。
+    if tool == "audio.convert" and fmt != "mp3":
+        import soundfile as sf
+
+        subtype = sf.info(folder / inputs[0].file_id).subtype
+        if fmt == "wav":
+            codec = {
+                "PCM_24": "pcm_s24le",
+                "PCM_32": "pcm_s32le",
+                "MPEG_LAYER_III": "pcm_s32le",
+            }.get(subtype, codec)
+        elif subtype == "PCM_24":
+            args += ["-sample_fmt", "s32"]
+    args += ["-vn", "-map_metadata", "-1", "-c:a", codec, str(temp)]
     try:
         with subprocess.Popen(args, stderr=subprocess.DEVNULL) as job:
             while job.poll() is None:
@@ -91,10 +107,14 @@ def run(tool, inputs, p, folder, stop):
                     raise InterruptedError
             if job.returncode:
                 raise ValueError("FFmpeg 处理失败，请检查音频文件")
+        temp.replace(dest)
         label = next(s.title for s in TOOLS if s.name == tool)
         name = inputs[0].name.rsplit(".", 1)[0][:55] + "-" + label + "." + fmt
         out = inspect_audio(dest, name, [a.id for a in inputs])
+        if len(inputs) == 1:
+            out.role = inputs[0].role
         return ToolResult(outputs={"audio": out}, message=f"{label}完成")
     except Exception:
+        temp.unlink(missing_ok=True)
         dest.unlink(missing_ok=True)
         raise

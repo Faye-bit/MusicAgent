@@ -9,22 +9,38 @@ type Option = {
   max: number | null
   required: boolean
   options: string[]
+  when: Record<string, string>
 }
 export type Page = {
   fields: Option[]
   values: Record<string, Value>
   html: string
+  defaults: Record<string, boolean>
+  fixed: string[]
+  models: Record<string, string>
+  model: string
 }
 const props = defineProps<{ plugin: string; page: Page }>()
 const emit = defineEmits<{ close: []; saved: [message: string] }>()
 const values = ref({ ...props.page.values })
+// 主程序托管默认项。自定义页面只接收插件自己声明的普通表单字段。
+const defaults = ref({ ...props.page.defaults })
+const model = ref(props.page.model)
+const titles: Record<string, string> = {
+  playback: '设为默认播放引擎',
+  player_ui: '设为默认播放界面',
+  music: '设为默认音乐生成服务',
+}
 const frame = ref<HTMLIFrameElement>()
 const error = ref('')
 const saving = ref(false)
 // 密码与服务地址始终由主程序绘制，插件页面只接触它自己的普通配置。
 const protectedField = (f: Option) => ['password', 'url'].includes(f.type)
 const nativeFields = computed(() =>
-  props.page.fields.filter((f) => !props.page.html || protectedField(f)),
+  props.page.fields.filter((f) =>
+    (!props.page.html || protectedField(f)) &&
+    Object.entries(f.when).every(([key, value]) => values.value[key] === value)
+  ),
 )
 const customFields = props.page.fields.filter((f) => !protectedField(f))
 const policy =
@@ -61,6 +77,8 @@ async function save() {
     const result = await window.pywebview.api.save_plugin(
       props.plugin,
       values.value,
+      defaults.value,
+      model.value,
     )
     if (result.error) {
       error.value = result.error
@@ -79,6 +97,24 @@ async function save() {
 </script>
 <template>
   <form class="key-form" @submit.prevent="save">
+    <div
+      v-for="kind in Object.keys(defaults).filter((k) => k !== 'music')"
+      :key="kind"
+      class="row"
+    >
+      <label :for="kind">{{ titles[kind] }}</label>
+      <button
+        type="button"
+        role="switch"
+        :id="kind"
+        :aria-label="titles[kind]"
+        :aria-checked="defaults[kind]"
+        :disabled="page.fixed.includes(kind)"
+        @click="defaults[kind] = !defaults[kind]"
+      >
+        <em />
+      </button>
+    </div>
     <iframe
       v-if="page.html"
       ref="frame"
@@ -125,6 +161,29 @@ async function save() {
         />
       </div>
     </template>
+    <template v-if="model">
+      <div class="row">
+        <label for="music-model">音乐生成模型</label>
+        <select id="music-model" v-model="model">
+          <option v-for="(name, key) in page.models" :key="key" :value="key">
+            {{ name }}
+          </option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="music">{{ titles.music }}</label>
+        <button
+          type="button"
+          role="switch"
+          id="music"
+          :aria-label="titles.music"
+          :aria-checked="defaults.music"
+          @click="defaults.music = !defaults.music"
+        >
+          <em />
+        </button>
+      </div>
+    </template>
     <p v-if="error" class="key-error" role="alert">{{ error }}</p>
     <div class="key-actions">
       <button type="button" @click="emit('close')">返回</button
@@ -134,6 +193,7 @@ async function save() {
 </template>
 <style scoped>
 iframe {
+  margin-top: 16px;
   border: 0;
   width: 100%;
   height: 180px;

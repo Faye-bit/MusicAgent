@@ -1,4 +1,4 @@
 {
-  "enabled": ["audio", "tempo", "player", "loop_player"],
-  "preferred": {"playback": "player", "player_ui": "player"}
+  "enabled": ["audio", "tempo", "player", "loop_player", "mureka"],
+  "preferred": {"music": "mureka.instrumental", "playback": "player", "player_ui": "player"}
 }

@@ -69,6 +69,37 @@ class CapabilitiesTest(unittest.TestCase):
         )
         self.assertTrue((self.base / result.outputs["audio"].file_id).exists())
 
+    def test_provider_settings(self):
+        vault = Mock(get_password=Mock(return_value=None))
+        app = Desktop(self.base, config={}, vault=vault)
+        self.assertEqual(
+            app.plugin_page("player")["defaults"], {"playback": True, "player_ui": True}
+        )
+        self.assertNotIn(
+            "error",
+            app.save_plugin("loop_player", {"volume": 42}, {"player_ui": True, "playback": False}),
+        )
+        self.assertEqual(
+            app.info()["selection"], {"playback": "player", "player_ui": "loop_player"}
+        )
+        self.assertIn("error", app.save_plugin("tempo", {}, {"playback": True}))
+        app.toggle("loop_player", False)
+        self.assertEqual(app.info()["selection"]["player_ui"], "player")
+        self.assertIn("error", app.save_plugin("loop_player", {"volume": 99}))
+        app.toggle("loop_player", True)
+        self.assertEqual(app.plugin_page("loop_player")["values"]["volume"], 42)
+        app.toggle("mureka", False)
+        self.assertFalse(app.info()["musicModels"])
+        self.assertFalse(app.info()["musicDefault"])
+        app.toggle("mureka", True)
+        again = Desktop(self.base, config={}, vault=vault)
+        self.assertFalse(again.plugin_page("mureka")["defaults"]["music"])
+        self.assertEqual(again.plugin_page("mureka")["model"], "mureka.instrumental")
+        self.assertIn(
+            "error", again.save_plugin("mureka", {}, {"music": True}, "mureka.instrumental")
+        )
+        self.assertFalse(again.info()["musicDefault"])
+
     def test_one_identity(self):
         reg = Registry({})
         self.assertEqual(set(reg.loaded["player"].capabilities), {"tools", "playback", "player_ui"})

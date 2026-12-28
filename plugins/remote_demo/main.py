@@ -33,9 +33,24 @@ def run(tool, inputs, params, folder, stop, settings):
         timeout=15,
         follow_redirects=False,
     )
-    response.raise_for_status()
-    data = response.json()
+    # 即使响应体损坏，也尽量留下响应头中的编号供用户核对。
+    header = response.headers.get("x-request-id")
+    request_id = header if isinstance(header, str) else None
+    try:
+        data = response.json()
+        if isinstance(data, dict) and isinstance(data.get("request_id"), str):
+            request_id = data["request_id"]
+        response.raise_for_status()
+        if (
+            not isinstance(data, dict)
+            or not isinstance(data.get("summary"), str)
+            or not isinstance(data.get("details"), dict)
+        ):
+            raise ValueError
+    except (httpx.HTTPError, ValueError):
+        return ToolResult(status="unknown", error="请核对服务商记录", request_id=request_id)
     return ToolResult(
+        request_id=request_id,
         outputs={
             "summary": Artifact(type="text", format="txt", name="摘要", content=data["summary"]),
             "details": Artifact(

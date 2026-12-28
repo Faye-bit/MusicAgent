@@ -36,5 +36,41 @@
   "capabilities": [
     "tools",
     "settings"
+  ],
+  "extensions": [],
+  "tools": [
+    {
+      "tool": "remote_demo.analyze",
+      "usage": "仅在用户明确要求远程文本分析时使用，把需分析的文字放在 text 参数中",
+      "inputs": [
+        0,
+        0
+      ],
+      "types": [],
+      "formats": [],
+      "outputs": {
+        "summary": "text",
+        "details": "analysis"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Request",
+        "type": "object"
+      },
+      "title": "远程文本分析",
+      "retry_safe": false,
+      "auto_targets": []
+    }
   ]
 }

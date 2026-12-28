@@ -1,0 +1,103 @@
+{
+  "id": "genre",
+  "name": "Hugging Face 曲风分类",
+  "version": "1.1.0",
+  "api": 2,
+  "network": true,
+  "paid": true,
+  "provider": "Hugging Face 音频分类端点",
+  "upload": "将上传下列音频的开头片段（单声道），最长时长见下方设置。文件名和编号仅供本地核对。",
+  "cost": "费用未知，以所选端点计费为准",
+  "capabilities": [
+    "tools",
+    "settings"
+  ],
+  "settings": [
+    {
+      "key": "mode",
+      "label": "接入方式",
+      "type": "select",
+      "options": [
+        "Gradio Spaces",
+        "自定义推理端点"
+      ],
+      "default": "Gradio Spaces",
+      "required": true
+    },
+    {
+      "key": "space",
+      "label": "模型服务",
+      "type": "select",
+      "options": [
+        "neuralninja110",
+        "agnihotrigaurav22",
+        "ardneebwar"
+      ],
+      "default": "ardneebwar",
+      "free_options": ["neuralninja110", "agnihotrigaurav22", "ardneebwar"],
+      "required": true,
+      "when": {
+        "mode": "Gradio Spaces"
+      },
+      "public_urls": {
+        "neuralninja110": "https://neuralninja110-music-genre-classifier.hf.space",
+        "agnihotrigaurav22": "https://agnihotrigaurav22-music-genre-classifier.hf.space",
+        "ardneebwar": "https://ardneebwar-music-genre-classifier.hf.space"
+      }
+    },
+    {
+      "key": "endpoint",
+      "label": "音频分类端点 URL",
+      "type": "url",
+      "required": true,
+      "when": {
+        "mode": "自定义推理端点"
+      }
+    },
+    {
+      "key": "token",
+      "label": "Hugging Face Token",
+      "type": "password",
+      "required": true,
+      "when": {
+        "mode": "自定义推理端点"
+      }
+    },
+    {
+      "key": "seconds",
+      "label": "上传开头片段上限（秒）",
+      "type": "number",
+      "min": 1,
+      "max": 30,
+      "default": 10,
+      "required": true
+    }
+  ],
+  "extensions": [],
+  "tools": [
+    {
+      "tool": "genre.classify",
+      "usage": "用户要求识别曲风时，将一份音频的开头片段发送至已配置的 Hugging Face 音频分类端点，返回前三个候选风格和评分。",
+      "inputs": [
+        1,
+        1
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {
+        "analysis": "analysis"
+      },
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "Record",
+        "type": "object"
+      },
+      "title": "音乐风格分类",
+      "retry_safe": false,
+      "auto_targets": []
+    }
+  ]
+}

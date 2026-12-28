@@ -36,13 +36,21 @@ type AudioFile = {
 }
 type Task = {
   id: string
+  clarifications: { question: string; answer: string }[]
   prompt: string
   reply: string
   status: string
   selected: string[]
   files: AudioFile[]
+  missing: string[]
+  unregistered: string[]
   logs: {
+    step?: number
+    version?: string
+    error_type?: string
     title: string
+    request_id?: string
+    retries?: number
     state: string
     message: string
     params: Record<string, unknown>
@@ -56,6 +64,9 @@ type Plugin = {
   error: string
   enabled: boolean
   tools: string[]
+  needsTrust: boolean
+  permissions: string[]
+  upload: string
   capabilities: string[]
   network: boolean
   paid: boolean
@@ -64,6 +75,7 @@ type Approval = {
   id: string
   plugin: string
   provider: string
+  upload: string
   tool: string
   endpoints: string[]
   cost: string
@@ -75,6 +87,8 @@ type Approval = {
 }
 type Info = {
   extendedImports: boolean
+  musicDefault: string
+  musicModels: { key: string; name: string; provider: string }[]
   selection: Record<string, string>
   playerHtml: string
   model: string
@@ -94,19 +108,21 @@ interface Bridge {
   ): Promise<{ error?: string; persisted?: boolean }>
   state(
     session: string,
-  ): Promise<{ tasks: Task[]; active: string; approval: Approval | null }>
+  ): Promise<{ tasks: Task[]; active: string; activeId: string; approval: Approval | null }>
   plugin_page(id: string): Promise<Page>
   save_plugin(
     id: string,
     values: Page['values'],
+    defaults: Page['defaults'],
+    model: string,
   ): Promise<{ error?: string; temporary?: boolean }>
-  select_provider(kind: string, id: string): Promise<string>
   decide(token: string, allow: boolean): Promise<void>
-  toggle(id: string, enabled: boolean): Promise<void>
+  toggle(id: string, enabled: boolean, version: string | null): Promise<string | null>
+  relink(session: string, id: string): Promise<string>
   choose(session: string): Promise<{ items: AudioFile[]; error?: string }>
   discard(id: string): Promise<void>
-  submit(session: string, prompt: string, ids: string[]): Promise<string>
-  cancel(): Promise<void>
+  submit(session: string, prompt: string, ids: string[], replyTo: string): Promise<string>
+  cancel(task: string): Promise<void>
   play(session: string, id: string, seconds: number): Promise<void>
   playback(): Promise<{ id: string; seconds: number }>
   export(session: string, id: string): Promise<string>
@@ -127,31 +143,29 @@ const editing = ref<{ plugin: Plugin; page: Page }>()
 async function settings(plugin: Plugin) {
   editing.value = { plugin, page: await bridge().plugin_page(plugin.id) }
 }
-const slots = [
-  { kind: 'playback', label: '播放引擎' },
-  { kind: 'player_ui', label: '播放界面' },
-]
-const labels: Record<string, string> = {
-  tools: '工具',
-  settings: '设置',
-  playback: '播放引擎',
-  player_ui: '播放界面',
+function enabled(p: Plugin) {
+  return info.value?.settings[p.id] ?? p.enabled
 }
-function candidates(kind: string) {
+function available(p: Plugin) {
+  return enabled(p) && p.enabled && !p.error
+}
+function configurable(p: Plugin) {
   return (
-    info.value?.plugins.filter(
-      (p) => p.enabled && !p.error && p.capabilities.includes(kind),
-    ) ?? []
+    available(p) &&
+    (p.capabilities.some((c) =>
+      ['settings', 'playback', 'player_ui'].includes(c),
+    ) ||
+      info.value?.musicModels.some((m) => m.key.startsWith(p.id + '.')))
   )
 }
-async function selectProvider(kind: string, event: Event) {
-  const message = await bridge().select_provider(
-    kind,
-    (event.target as HTMLSelectElement).value,
-  )
-  await readPosition()
-  await load()
-  if (message) notify(message)
+function status(p: Plugin) {
+  return [
+    p.network && '联网',
+    p.paid && '可能付费',
+    enabled(p) !== p.enabled && '重启后生效',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 async function decide(allow: boolean) {
   const token = approval.value?.id
@@ -159,8 +173,10 @@ async function decide(allow: boolean) {
   await bridge().decide(token, allow)
   if (approval.value?.id === token) approval.value = null
 }
-function saved(message: string) {
+async function saved(message: string) {
   closePanel()
+  await load()
+  await readPosition()
   notify(message)
 }
 const session = ref(fresh()),
@@ -242,19 +258,25 @@ async function saveModel() {
     saving.value = false
   }
 }
+const replyTarget = ref<Task>()
 const sending = ref(false),
-  cancelling = ref(false),
+  activeId = ref(''),
   scroll = ref<HTMLElement>(),
   editor = ref<HTMLTextAreaElement>()
 const current = computed(() =>
   info.value?.sessions.find((s) => s.id === session.value),
 )
-const busy = computed(() => sending.value || !!active.value)
 const examples = [
   {
     icon: Scissors,
     title: '剪辑音频',
     text: '截取第 30 到 60 秒，最后 3 秒淡出，保存为 MP3',
+  },
+  {
+    icon: AudioLines,
+    music: true,
+    title: '生成配乐',
+    text: '生成一首适合午后阅读的纯音乐，以钢琴和轻柔的弦乐为主',
   },
   {
     icon: ChartNoAxesColumn,
@@ -283,10 +305,10 @@ async function refresh(bottom = false) {
   const finished = active.value && !state.active
   approval.value = state.approval
   active.value = state.active
+  activeId.value = state.activeId
   tasks.value = state.tasks
   if (finished || bottom) await readPosition()
   if (finished) {
-    cancelling.value = false
     await load()
   }
   if (bottom || finished) {
@@ -301,6 +323,7 @@ async function open(id: string) {
   await play('')
   selected.value = []
   prompt.value = ''
+  replyTarget.value = undefined
   session.value = id
   tasks.value = []
   await refresh(true)
@@ -322,23 +345,27 @@ function reuse(a: AudioFile) {
 }
 // 提交只发送素材编号，界面无需读取二进制音频或访问模型密钥。
 async function send() {
-  if (busy.value || !prompt.value.trim()) return
+  if (sending.value || !prompt.value.trim()) return
   if (!info.value?.configured) {
     await configure()
     return
   }
   sending.value = true
   try {
+    const last = tasks.value.at(-1)
+    const replyTo = replyTarget.value?.id || (last?.status === '待补充' ? last.id : '')
     const error = await bridge().submit(
       session.value,
       prompt.value,
       selected.value.map((a) => a.id),
+      replyTo,
     )
     if (error) {
       notify(error)
       return
     }
     prompt.value = ''
+    replyTarget.value = undefined
     selected.value = []
     await load()
     await refresh(true)
@@ -346,9 +373,25 @@ async function send() {
     sending.value = false
   }
 }
-async function toggle(p: Plugin) {
-  await bridge().toggle(p.id, !(info.value?.settings[p.id] ?? p.enabled))
+const trust = ref<Plugin>()
+const capabilities: Record<string, string> = {
+  tools: '处理素材', settings: '插件设置', playback: '控制播放', player_ui: '播放界面',
+}
+async function relink(a: AudioFile) {
+  const message = await bridge().relink(session.value, a.id)
+  if (message) notify(message)
+  await refresh()
+}
+async function toggle(p: Plugin, confirmed = false) {
+  if (!enabled(p) && p.needsTrust && !confirmed) {
+    trust.value = p
+    return
+  }
+  trust.value = undefined
+  const error = await bridge().toggle(p.id, !enabled(p), confirmed ? p.version : null)
+  if (error) notify(error)
   await load()
+  await readPosition()
 }
 // 拖动和切换文件后，丢弃操作前发出的旧进度查询，避免滑块跳回原位。
 let revision = 0
@@ -379,16 +422,19 @@ function view(a: AudioFile, compact = false) {
     compact,
   }
 }
+function missing(id: string) {
+  return tasks.value.some(t => t.missing.includes(id))
+}
 function sources(t: Task) {
   return t.selected
     .map((id) => tasks.value.flatMap((x) => x.files).find((x) => x.id === id))
-    .filter((x): x is AudioFile => !!x)
+    .filter((x): x is AudioFile => !!x && !missing(x.id))
 }
 function outputs(t: Task) {
   // 尚在编辑时先隐藏成果卡片，以免把最后一个中间文件当成最终导出。
   if (['排队中', '规划中', '重新规划', '执行中', '等待授权'].includes(t.status))
     return []
-  return t.files.filter((a) => a.type === 'audio' && !t.selected.includes(a.id))
+  return t.files.filter((a) => !missing(a.id) && a.type === 'audio' && !t.selected.includes(a.id))
 }
 onMounted(() => {
   window.addEventListener('unhandledrejection', () =>
@@ -467,6 +513,15 @@ onMounted(() => {
     <section v-else class="timeline" ref="scroll">
       <article v-for="t in tasks" :key="t.id">
         <div class="question">{{ t.prompt }}</div>
+        <template v-for="(turn, index) in t.clarifications" :key="index">
+          <div class="answer">
+            <i><AudioLines /></i>
+            <div class="response">
+              <p>{{ turn.question }}</p>
+            </div>
+          </div>
+          <div class="question">{{ turn.answer }}</div>
+        </template>
         <div class="sources">
           <template v-for="a in sources(t)" :key="a.id">
             <div class="source-player" v-if="a.type === 'audio'">
@@ -491,18 +546,29 @@ onMounted(() => {
               "
             >
               <LoaderCircle class="spin" />{{
-                cancelling ? '正在取消' : t.status
+                t.status
               }}
               {{ t.plan.join(' → ') }}
+              <button v-if="t.status === '排队中' && t.id !== activeId"
+                @click="bridge().cancel(t.id)">取消排队</button>
             </div>
             <p v-else>{{ t.reply || t.status }}</p>
+            <button v-if="t.status === '待补充' && t.id !== tasks.at(-1)?.id"
+              @click="replyTarget = t; editor?.focus()">回答此追问</button>
+            <div class="step" v-for="a in t.files.filter(x => missing(x.id))" :key="a.id">
+              文件缺失 · {{ a.name }}
+              <button :disabled="!!active" @click="relink(a)">选择文件并重新关联</button>
+            </div>
+            <small v-if="t.unregistered.length">已保留 {{ t.unregistered.length }} 个未登记文件</small>
             <details v-if="t.logs.length">
               <summary>{{ t.status }} · {{ t.logs.length }} 个步骤</summary>
               <div v-for="l in t.logs" class="step">
                 <component :is="l.state === '完成' ? Check : CircleAlert" />{{
-                  l.title
+                  [l.step, l.title, l.version, l.error_type].filter(Boolean).join(" · ")
                 }}
                 · {{ l.message || l.state }}
+                <span v-if="l.retries">已重试 {{ l.retries }} 次</span>
+                <span v-if="l.request_id">请求编号 {{ l.request_id }}</span>
                 <span v-if="Object.keys(l.params).length">{{
                   Object.entries(l.params)
                     .map(([k, v]) => k + '=' + v)
@@ -513,7 +579,7 @@ onMounted(() => {
             </details>
             <div
               class="other-result"
-              v-for="a in t.files.filter((x) => x.type !== 'audio')"
+              v-for="a in t.files.filter((x) => x.type !== 'audio' && !missing(x.id))"
               :key="a.id"
             >
               <details>
@@ -577,6 +643,9 @@ onMounted(() => {
     </section>
     <div class="compose">
       <div class="box">
+        <div class="chips" v-if="replyTarget">
+          <button @click="replyTarget = undefined"><span>回答 · {{ replyTarget.reply }}</span><X /></button>
+        </div>
         <div class="chips" v-if="selected.length">
           <button
             v-for="a in selected"
@@ -608,20 +677,16 @@ onMounted(() => {
           </button>
           <button
             class="send"
-            v-if="active"
-            @click="
-              cancelling = true;
-              bridge().cancel()
-            "
+            v-if="active === session && activeId"
+            @click="bridge().cancel(activeId)"
             title="取消当前任务"
           >
             <Square fill="currentColor" />
           </button>
           <button
             class="send"
-            v-else
             @click="send"
-            :disabled="!prompt.trim() || busy || !info"
+            :disabled="!prompt.trim() || sending || !info"
             title="发送"
           >
             <ArrowUp />
@@ -630,7 +695,9 @@ onMounted(() => {
       </div>
       <div v-if="!tasks.length" class="examples">
         <button
-          v-for="e in examples"
+          v-for="e in examples.filter(
+            (x) => !x.music || info?.musicModels.length,
+          )"
           @click="
             prompt = e.text;
             editor?.focus()
@@ -640,7 +707,7 @@ onMounted(() => {
         </button>
       </div>
       <small v-if="!tasks.length" class="privacy"
-        >对话与音频属性将发送至模型服务，可能产生费用。音频留在本机。</small
+        >对话与音频属性会发送至规划模型，可能产生费用。联网插件需另行确认。</small
       >
     </div>
     <div class="toast" v-if="notice">{{ notice }}</div>
@@ -666,32 +733,14 @@ onMounted(() => {
         @saved="saved"
       />
       <template v-else-if="panel === '插件管理'">
-        <div v-for="slot in slots" :key="slot.kind" class="row">
-          <label :for="slot.kind">{{ slot.label }}</label>
-          <select
-            :id="slot.kind"
-            :value="info?.selection[slot.kind]"
-            :disabled="!candidates(slot.kind).length"
-            @change="selectProvider(slot.kind, $event)"
-          >
-            <option v-if="!candidates(slot.kind).length" value="">
-              未启用
-            </option>
-            <option v-for="p in candidates(slot.kind)" :value="p.id">
-              {{ p.name }}
-            </option>
-          </select>
-        </div>
-        <div v-for="p in info?.plugins" class="plugin">
+        <div v-for="p in info?.plugins" :key="p.id" class="plugin">
           <div class="row">
             <strong
               >{{ p.name }} <small>v{{ p.version }}</small></strong
             >
             <div class="plugin-actions">
               <button
-                v-if="
-                  p.capabilities.includes('settings') && p.enabled && !p.error
-                "
+                v-if="configurable(p)"
                 :data-plugin="p.id"
                 @click="settings(p)"
               >
@@ -700,24 +749,16 @@ onMounted(() => {
               <button
                 :aria-label="p.name"
                 role="switch"
-                :aria-checked="info?.settings[p.id] ?? p.enabled"
+                :aria-checked="enabled(p)"
                 @click="toggle(p)"
               >
                 <em />
               </button>
             </div>
           </div>
-          <p>
-            {{
-              p.error || p.capabilities.map((kind) => labels[kind]).join(' · ')
-            }}{{ p.network ? ' · 联网' : '' }}{{ p.paid ? ' · 付费' : '' }}
-          </p>
-          <small v-if="p.enabled && p.tools.length">{{
-            p.tools.join(' · ')
-          }}</small>
-          <p v-if="(info?.settings[p.id] ?? p.enabled) !== p.enabled">
-            重启后生效
-          </p>
+          <p v-if="available(p) && p.tools.length">{{ p.tools.join('、') }}</p>
+          <p v-if="enabled(p) && p.error" class="key-error">{{ p.error }}</p>
+          <small v-if="status(p)">{{ status(p) }}</small>
         </div>
         <p>插件与应用共享本机权限，请仅启用可信插件。</p>
       </template>
@@ -794,6 +835,20 @@ onMounted(() => {
       </form>
     </section>
   </div>
+  <div v-if="trust" class="shade consent">
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-label="确认信任插件">
+      <h2>信任并启用 {{ trust.name }} v{{ trust.version }}？</h2>
+      <p>声明能力 · {{ trust.capabilities.map(c => capabilities[c] || c).join('、') }}</p>
+      <p>{{ trust.network ? '使用网络' : '声明不联网' }} · {{ trust.paid ? '可能付费' : '当前配置免费' }}</p>
+      <p v-if="trust.upload">{{ trust.upload }}</p>
+      <p v-if="trust.permissions.length">可读取插件配置中的 {{ trust.permissions.join('、') }}</p>
+      <p>插件与应用共享本机权限，可读写应用能访问的文件。请仅信任来源可靠的插件。</p>
+      <div class="key-actions">
+        <button @click="trust = undefined">取消</button>
+        <button type="submit" @click="toggle(trust, true)">信任并启用</button>
+      </div>
+    </section>
+  </div>
   <div v-if="approval" class="shade consent">
     <section
       class="dialog"
@@ -807,7 +862,10 @@ onMounted(() => {
       <p v-for="url in approval.endpoints">{{ url }}</p>
       <p>预计费用 · {{ approval.cost }}</p>
       <p>
-        {{ approval.network ? '将发送以下输入和参数' : '将处理以下输入和参数' }}
+        {{
+          approval.upload ||
+          (approval.network ? '将发送以下输入和参数' : '将处理以下输入和参数')
+        }}
       </p>
       <p v-for="a in approval.inputs">
         {{ a.name }} · {{ a.type }} · {{ a.id }}

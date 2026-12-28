@@ -80,6 +80,16 @@ class Fake:
             )
         if context["request"] == "停止试听":
             return Plan(steps=[ToolCall(tool="player.stop")])
+        if context["request"] == "继续测试":
+            if not context["clarifications"]:
+                return Plan(reply="请补充播放动作", clarify=True)
+            return Plan(steps=[ToolCall(tool="player.stop")])
+        if context["request"] == "曲风测试":
+            return Plan(
+                steps=[ToolCall(tool="genre.classify", inputs=[context["artifacts"][-1]["id"]])]
+            )
+        if context["request"] == "生成配乐测试":
+            return Plan(steps=[ToolCall(tool=context["music_default"], params={"prompt": "钢琴"})])
         if context["request"] == "授权测试":
             return Plan(steps=[ToolCall(tool="remote_demo.analyze", params={"text": "测试"})])
         return Plan(
@@ -140,17 +150,25 @@ def check(window, errors):
         until("!!document.querySelector('.chips')")
         js("document.querySelector('.examples button').click()")
         until("!!document.querySelector('.send[title=发送]:not(:disabled)')")
-        js("document.querySelector('.send').click()")
+        js("document.querySelector('.send[title=发送]').click()")
 
         def command(op, seconds=0, area=".output"):
             js(
                 f"document.querySelector('{area} iframe').contentWindow.postMessage({{type:'test',op:'{op}',seconds:{seconds}}},'*')"
             )
 
-        def switch(slot, plugin):
-            js(
-                f"const s=document.getElementById('{slot}');s.value='{plugin}';s.dispatchEvent(new Event('change'))"
-            )
+        def open_plugin(key):
+            until(f"!!document.querySelector('[data-plugin={key}]')")
+            assert not js("!!document.querySelector('.dialog select')")
+            js(f"document.querySelector('[data-plugin={key}]').click()")
+            until("!!document.querySelector('.key-form')")
+
+        def change(kind):
+            js(f"document.getElementById('{kind}').click()")
+
+        def save_page():
+            js("document.querySelector('.key-actions button[type=submit]').click()")
+            until("!document.querySelector('.shade')")
 
         output = "document.querySelector('.output iframe')?.report"
         until(f"{output}?.format==='mp3'")
@@ -160,10 +178,11 @@ def check(window, errors):
         until(f"{output}.seconds>12.1")
         # 播放途中切到另一插件的界面，保持原引擎的进度。
         js("document.querySelector('footer button').click()")
-        until("!!document.querySelector('#player_ui')")
-        switch("player_ui", "loop_player")
+        open_plugin("loop_player")
+        assert js("document.querySelector('#playback').getAttribute('aria-checked')") == "false"
+        change("player_ui")
+        save_page()
         until(f"{output}?.alternate && {output}.seconds>12")
-        js("document.querySelector('.dialog button').click()")
         command("forward")
         until(f"{output}.seconds>=17")
         command("seek", 29)
@@ -187,16 +206,17 @@ def check(window, errors):
         js("document.querySelector('.key-actions button[type=submit]').click()")
         until("!document.querySelector('.shade')")
         js("document.querySelector('footer button').click()")
-        until("!!document.querySelector('#playback')")
-        switch("playback", "loop_player")
-        time.sleep(0.25)
-        switch("player_ui", "player")
+        open_plugin("player")
+        assert js("document.querySelector('#playback').getAttribute('aria-checked')") == "true"
+        change("player_ui")
+        save_page()
         until(f"{output} && !{output}.alternate")
-        js("document.querySelector('[data-plugin=loop_player]').click()")
+        js("document.querySelector('footer button').click()")
+        open_plugin("loop_player")
         until("!!document.querySelector('.dialog iframe')")
         time.sleep(0.4)
-        js("document.querySelector('.key-actions button[type=submit]').click()")
-        until("!document.querySelector('.shade')")
+        change("playback")
+        save_page()
         command("seek", 29)
         until(f"{output}.seconds>=29")
         until(f"{output}.seconds<2 && {output}.playing")
@@ -217,17 +237,72 @@ def check(window, errors):
                     f"const area=document.querySelector('textarea');area.value='{prompt}';area.dispatchEvent(new Event('input'))"
                 )
                 until("!!document.querySelector('.send[title=发送]:not(:disabled)')")
-                js("document.querySelector('.send').click()")
+                js("document.querySelector('.send[title=发送]').click()")
 
             submit("从第10秒试听")
             until(f"{output}.playing && {output}.seconds>=10")
             submit("停止试听")
             until(f"!{output}.playing")
+            submit("继续测试")
+            until("document.body.innerText.includes('请补充播放动作')")
+            count = js("document.querySelectorAll('article').length")
+            submit("停下即可")
+            until("document.body.innerText.includes('停下即可')")
+            assert js("document.querySelectorAll('article').length") == count
+            for expected in ("true", "false"):
+                js("document.querySelector('footer button').click()")
+                open_plugin("mureka")
+                assert js("document.querySelector('#music-model').value") == "mureka.instrumental"
+                assert (
+                    js("document.querySelector('#music').getAttribute('aria-checked')") == expected
+                )
+                change("music")
+                save_page()
+            submit("生成配乐测试")
+            until("document.querySelector('.consent')?.innerText.includes('Mureka V9')")
+            assert "desktop-test-key" not in js("document.body.innerText")
+            js("document.querySelector('.consent button').click()")
+            until("!document.querySelector('.consent')")
+            js("document.querySelector('footer button').click()")
+            open_plugin("genre")
+            until("document.querySelector('#opt-space')?.value==='ardneebwar'")
+            assert not js("!!document.querySelector('#opt-token, #opt-endpoint')")
+            js(
+                "const mode=document.querySelector('#opt-mode');mode.selectedIndex=1;mode.dispatchEvent(new Event('change'))"
+            )
+            until(
+                "!!document.querySelector('#opt-token') && !!document.querySelector('#opt-endpoint')"
+            )
+            js(
+                "const mode=document.querySelector('#opt-mode');mode.selectedIndex=0;mode.dispatchEvent(new Event('change'))"
+            )
+            until("!!document.querySelector('#opt-space')")
+            js(
+                "const sp=document.querySelector('#opt-space');sp.value='neuralninja110';sp.dispatchEvent(new Event('change'))"
+            )
+            save_page()
+            submit("曲风测试")
+            until("document.querySelector('.consent')?.innerText.includes('开头片段')")
+            assert "neuralninja110-music-genre-classifier.hf.space" in js(
+                "document.querySelector('.consent').innerText"
+            )
+            assert "desktop-test-key" not in js("document.body.innerText")
+            js("document.querySelector('.consent button').click()")
+            until("!document.querySelector('.consent')")
             submit("授权测试")
             until("!!document.querySelector('.consent')")
             assert "desktop-test-key" not in js("document.body.innerText")
             js("document.querySelector('.consent button').click()")
             until("document.body.innerText.includes('未授权')")
+            until("!document.querySelector('.consent')")
+            js("document.querySelector('.new').click()")
+            until("document.querySelector('.examples')?.innerText.includes('生成配乐')")
+            js("document.querySelector('footer button').click()")
+            until("!!document.querySelector('[data-plugin=mureka]')")
+            js("document.querySelector('[aria-label=\"腾讯云 TokenHub\"]').click()")
+            until("!document.querySelector('[data-plugin=mureka]')")
+            assert not js("document.querySelector('.dialog').innerText.includes('Mureka V9')")
+            until("!document.querySelector('.examples').innerText.includes('生成配乐')")
         print("桌面交互通过")
     except Exception:
         errors.append(traceback.format_exc())
@@ -242,7 +317,10 @@ if __name__ == "__main__":
         else:
             vault = Mock()
             vault.get_password.return_value = None
-            Store(Path(tmp)).toggle("remote_demo", True)
+            setup = Desktop(Path(tmp), vault=vault, config={})
+            for row in setup.info()["plugins"]:
+                if row["id"] in ("remote_demo", "genre"):
+                    setup.toggle(row["id"], True, row["version"])
             api = Demo(Path(tmp), vault=vault, config={})
             vault.get_password.return_value = "desktop-test-key"
             api._planner = Fake()

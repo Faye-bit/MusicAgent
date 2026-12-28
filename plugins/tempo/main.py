@@ -4,7 +4,7 @@ import math
 
 import librosa
 
-from core.contracts import Artifact, Record, ToolResult, ToolSpec
+from core.contracts import Artifact, Record, ToolResult, ToolSpec, TemporaryFailure
 
 TOOLS = [
     ToolSpec(
@@ -12,6 +12,7 @@ TOOLS = [
         title="估算速度",
         description="估计音频 BPM，按设置分析开头片段",
         params=Record,
+        retry_safe=True,
         output="analysis",
     )
 ]
@@ -19,7 +20,11 @@ TOOLS = [
 
 def run(tool, inputs, params, folder, stop, settings):
     item = inputs[0]
-    samples, rate = librosa.load(folder / item.file_id, duration=settings["seconds"])
+    try:
+        samples, rate = librosa.load(folder / item.file_id, duration=settings["seconds"])
+    except BlockingIOError:
+        # 文件暂时被占用，读取尚未产生任何结果。由执行器统一决定能否再试。
+        raise TemporaryFailure from None
     if stop.is_set():
         raise InterruptedError
     bpm, _ = librosa.beat.beat_track(y=samples, sr=rate)

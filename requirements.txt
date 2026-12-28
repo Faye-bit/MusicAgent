@@ -7,3 +7,4 @@ imageio-ffmpeg>=0.6,<1
 soundfile>=0.13,<1
 librosa>=0.11,<1
 keyring>=25,<27
+jsonschema>=4.23,<5

@@ -9,5 +9,57 @@
     "tools",
     "playback",
     "player_ui"
+  ],
+  "extensions": [],
+  "tools": [
+    {
+      "tool": "player.listen",
+      "usage": "仅在用户明确要求试听时播放一份音频，可指定起始秒数。不会生成文件。",
+      "inputs": [
+        1,
+        1
+      ],
+      "types": [
+        "audio"
+      ],
+      "formats": [],
+      "outputs": {},
+      "params": {
+        "additionalProperties": false,
+        "properties": {
+          "seconds": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Seconds",
+            "type": "number"
+          }
+        },
+        "title": "Start",
+        "type": "object"
+      },
+      "title": "试听音频",
+      "retry_safe": false,
+      "auto_targets": []
+    },
+    {
+      "tool": "player.stop",
+      "usage": "用户要求停止当前试听，不需要文件。",
+      "inputs": [
+        0,
+        0
+      ],
+      "types": [],
+      "formats": [],
+      "outputs": {},
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "Record",
+        "type": "object"
+      },
+      "title": "停止试听",
+      "retry_safe": false,
+      "auto_targets": []
+    }
   ]
 }
