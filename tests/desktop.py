@@ -113,10 +113,11 @@ def check(window, errors):
         raise AssertionError(condition + " " + str(js("document.body.innerText")))
 
     try:
+        until("!!document.querySelector('footer button:last-child:enabled')")
+        assert not js("document.querySelector('header button, .privacy') !== null")
         if "--live" not in sys.argv:
             # 测试值只交给模拟钥匙串，既不读取也不覆盖开发机上的真实密钥。
-            until("document.body.innerText.includes('demo')")
-            js("document.querySelector('header button').click()")
+            js("document.querySelector('footer button:last-child').click()")
             until("!!document.querySelector('#api-key')")
             assert js("document.querySelector('#api-key').type") == "password"
             for field, value in [
@@ -132,14 +133,14 @@ def check(window, errors):
             )
             until("!document.querySelector('.key-actions button[type=submit]').disabled")
             js("document.querySelector('.key-actions button[type=submit]').click()")
-            until("!document.querySelector('#api-key') && !!document.querySelector('header b.ok')")
+            until("!document.querySelector('#api-key')")
             js("document.querySelector('footer button:last-child').click()")
             until("!!document.querySelector('#api-key')")
             assert js("document.querySelector('#api-key').value") == ""
             assert js("document.querySelector('#llm-base').value") == "https://other.invalid/v1"
             assert js("document.querySelector('#llm-model').value") == "other-model"
             js("document.querySelector('.dialog button').click()")
-        until("!!document.querySelector('header b.ok')")
+        until("!document.querySelector('.dialog')")
         js("""window.addEventListener('message', e=>{
           if(!e.data?.report)return
           for(const f of document.querySelectorAll('.player-view')){
@@ -161,13 +162,20 @@ def check(window, errors):
             until(f"!!document.querySelector('[data-plugin={key}]')")
             assert not js("!!document.querySelector('.dialog select')")
             js(f"document.querySelector('[data-plugin={key}]').click()")
-            until("!!document.querySelector('.key-form')")
+            until("!!document.querySelector('.plugin-settings[open]')")
+            assert js("!!document.querySelector('.plugin-manager .plugin-list')")
 
         def change(kind):
             js(f"document.getElementById('{kind}').click()")
 
         def save_page():
+            js("window.pluginTop=document.querySelector('.plugin-list').scrollTop")
             js("document.querySelector('.key-actions button[type=submit]').click()")
+            until("!document.querySelector('.plugin-settings')")
+            # 保存只退回插件列表，随后主动关闭管理窗口再继续试听。
+            until("!!document.querySelector('.plugin-manager .plugin-list')")
+            assert js("document.querySelector('.plugin-list').scrollTop===window.pluginTop")
+            js("document.querySelector('.plugin-manager > .row button').click()")
             until("!document.querySelector('.shade')")
 
         output = "document.querySelector('.output iframe')?.report"
@@ -198,13 +206,17 @@ def check(window, errors):
         until("!document.querySelector('.sources iframe').report.playing")
         js("document.querySelector('footer button').click()")
         until("!!document.querySelector('[role=switch]')")
-        js("document.querySelector('[data-plugin=tempo]').click()")
-        until("!!document.querySelector('#opt-seconds')")
+        js("const list=document.querySelector('.plugin-list');list.scrollTop=80;window.oldList=list;window.oldTop=list.scrollTop")
+        for button in (".heading button", ".key-actions button[type=button]"):
+            open_plugin("tempo")
+            js(f"document.querySelector('.plugin-settings {button}').click()")
+            until("!document.querySelector('.plugin-settings')")
+            assert js("window.oldList.isConnected && window.oldList.scrollTop===window.oldTop")
+        open_plugin("tempo")
         js(
             "const n=document.querySelector('#opt-seconds');n.value='25';n.dispatchEvent(new Event('input'))"
         )
-        js("document.querySelector('.key-actions button[type=submit]').click()")
-        until("!document.querySelector('.shade')")
+        save_page()
         js("document.querySelector('footer button').click()")
         open_plugin("player")
         assert js("document.querySelector('#playback').getAttribute('aria-checked')") == "true"

@@ -11,6 +11,7 @@ from copy import copy
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+import AppKit
 import webview
 from dotenv import dotenv_values
 from keyring.backends.macOS import Keyring
@@ -675,9 +676,23 @@ def create(api):
         width=1160,
         height=780,
         min_size=(900, 640),
+        # 让网页背景延伸到标题栏。只允许从系统标题栏拖动，避免与选中文字冲突。
+        frameless=True,
+        easy_drag=False,
         text_select=True,
         background_color="#FAFAFC",
     )
+
+    def show_window_buttons():
+        # pywebview 在透明标题栏模式下会隐藏三个系统按钮，显示前恢复它们。
+        for button in (
+            AppKit.NSWindowCloseButton,
+            AppKit.NSWindowMiniaturizeButton,
+            AppKit.NSWindowZoomButton,
+        ):
+            window.native.standardWindowButton_(button).setHidden_(False)
+
+    window.events.before_show += show_window_buttons
     api._window = window
     window.events.closed += api._close
     return window

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { X } from 'lucide-vue-next'
 type Value = boolean | number | string | null
 type Option = {
   key: string
@@ -20,16 +21,16 @@ export type Page = {
   models: Record<string, string>
   model: string
 }
-const props = defineProps<{ plugin: string; page: Page }>()
+const props = defineProps<{ plugin: string; name: string; page: Page }>()
 const emit = defineEmits<{ close: []; saved: [message: string] }>()
 const values = ref({ ...props.page.values })
 // 主程序托管默认项。自定义页面只接收插件自己声明的普通表单字段。
 const defaults = ref({ ...props.page.defaults })
 const model = ref(props.page.model)
 const titles: Record<string, string> = {
-  playback: '设为默认播放引擎',
-  player_ui: '设为默认播放界面',
-  music: '设为默认音乐生成服务',
+  playback: '默认播放引擎',
+  player_ui: '默认播放界面',
+  music: '默认音乐生成服务',
 }
 const frame = ref<HTMLIFrameElement>()
 const error = ref('')
@@ -68,7 +69,17 @@ function receive(event: MessageEvent) {
       values.value[field.key] = value
   }
 }
-onMounted(() => window.addEventListener('message', receive))
+// 原生模态窗口限制键盘焦点，避免操作设置时误触下层的插件开关。
+const dialog = ref<HTMLDialogElement>()
+onMounted(() => {
+  window.addEventListener('message', receive)
+  dialog.value?.showModal()
+})
+function cancel() {
+  if (saving.value) return
+  dialog.value?.close()
+  emit('close')
+}
 onUnmounted(() => window.removeEventListener('message', receive))
 async function save() {
   if (saving.value) return
@@ -84,11 +95,12 @@ async function save() {
       error.value = result.error
       return
     }
+    dialog.value?.close()
     emit(
       'saved',
       result.temporary
         ? '钥匙串不可用，新密钥仅本次运行有效'
-        : '设置已保存，下次使用时生效',
+        : '设置已保存',
     )
   } finally {
     saving.value = false
@@ -96,104 +108,171 @@ async function save() {
 }
 </script>
 <template>
-  <form class="key-form" @submit.prevent="save">
-    <div
-      v-for="kind in Object.keys(defaults).filter((k) => k !== 'music')"
-      :key="kind"
-      class="row"
-    >
-      <label :for="kind">{{ titles[kind] }}</label>
-      <button
-        type="button"
-        role="switch"
-        :id="kind"
-        :aria-label="titles[kind]"
-        :aria-checked="defaults[kind]"
-        :disabled="page.fixed.includes(kind)"
-        @click="defaults[kind] = !defaults[kind]"
-      >
-        <em />
-      </button>
-    </div>
-    <iframe
-      v-if="page.html"
-      ref="frame"
-      title="插件自定义设置"
-      sandbox="allow-scripts"
-      :srcdoc="policy + page.html"
-      @load="init"
-    />
-    <template v-for="f in nativeFields" :key="f.key">
-      <label :for="'opt-' + f.key">{{ f.label }}</label>
-      <select
-        v-if="f.type === 'select'"
-        :id="'opt-' + f.key"
-        v-model="values[f.key]"
-      >
-        <option v-for="o in f.options">{{ o }}</option>
-      </select>
-      <input
-        v-else-if="f.type === 'boolean'"
-        :id="'opt-' + f.key"
-        type="checkbox"
-        v-model="values[f.key]"
-      />
-      <div v-else class="key-field">
-        <input
-          v-if="f.type === 'number'"
-          type="number"
-          :id="'opt-' + f.key"
-          :min="f.min ?? undefined"
-          :max="f.max ?? undefined"
-          step="any"
-          v-model.number="values[f.key]"
-        />
-        <input
-          v-else
-          :type="f.type"
-          :id="'opt-' + f.key"
-          autocomplete="off"
-          spellcheck="false"
-          v-model="values[f.key]"
-          :placeholder="
-            f.type === 'password' ? '留空沿用该地址已保存的密钥' : ''
-          "
-        />
+  <dialog
+    ref="dialog"
+    class="dialog plugin-settings"
+    aria-labelledby="plugin-heading"
+    @cancel.prevent="cancel"
+    @keydown.esc.stop
+    @click.self="cancel"
+  >
+    <form class="key-form" @submit.prevent="save">
+      <div class="heading">
+        <h2 id="plugin-heading">{{ name }}</h2>
+        <button type="button" aria-label="关闭设置" :disabled="saving" @click="cancel"><X /></button>
       </div>
-    </template>
-    <template v-if="model">
-      <div class="row">
-        <label for="music-model">音乐生成模型</label>
-        <select id="music-model" v-model="model">
-          <option v-for="(name, key) in page.models" :key="key" :value="key">
-            {{ name }}
-          </option>
-        </select>
-      </div>
-      <div class="row">
-        <label for="music">{{ titles.music }}</label>
-        <button
-          type="button"
-          role="switch"
-          id="music"
-          :aria-label="titles.music"
-          :aria-checked="defaults.music"
-          @click="defaults.music = !defaults.music"
+      <div class="options">
+        <iframe
+          v-if="page.html"
+          ref="frame"
+          title="插件自定义设置"
+          sandbox="allow-scripts"
+          :srcdoc="policy + page.html"
+          @load="init"
+        />
+        <div
+          v-for="f in nativeFields"
+          :key="f.key"
+          class="option"
+          :class="{ stacked: !['number', 'select', 'boolean'].includes(f.type) }"
         >
-          <em />
-        </button>
+          <label :for="'opt-' + f.key">{{ f.label }}</label>
+          <select v-if="f.type === 'select'" :id="'opt-' + f.key" v-model="values[f.key]">
+            <option v-for="o in f.options" :key="o">{{ o }}</option>
+          </select>
+          <input
+            v-else-if="f.type === 'boolean'"
+            :id="'opt-' + f.key"
+            type="checkbox"
+            v-model="values[f.key]"
+          />
+          <div v-else class="key-field">
+            <input
+              v-if="f.type === 'number'"
+              type="number"
+              :id="'opt-' + f.key"
+              :min="f.min ?? undefined"
+              :max="f.max ?? undefined"
+              step="any"
+              v-model.number="values[f.key]"
+            />
+            <input
+              v-else
+              :type="f.type"
+              :id="'opt-' + f.key"
+              autocomplete="off"
+              spellcheck="false"
+              v-model="values[f.key]"
+            />
+          </div>
+        </div>
+        <div v-if="model" class="option">
+          <label for="music-model">音乐生成模型</label>
+          <select id="music-model" v-model="model">
+            <option v-for="(title, key) in page.models" :key="key" :value="key">
+              {{ title }}
+            </option>
+          </select>
+        </div>
+        <div v-if="Object.keys(defaults).length" class="defaults">
+          <div v-for="(_, kind) in defaults" :key="kind" class="option">
+            <label :for="kind">{{ titles[kind] }}</label>
+            <button
+              type="button"
+              role="switch"
+              :id="kind"
+              :aria-label="titles[kind]"
+              :aria-checked="defaults[kind]"
+              :disabled="kind !== 'music' && page.fixed.includes(kind)"
+              @click="defaults[kind] = !defaults[kind]"
+            >
+              <em />
+            </button>
+          </div>
+        </div>
+        <p v-if="error" class="key-error" role="alert">{{ error }}</p>
       </div>
-    </template>
-    <p v-if="error" class="key-error" role="alert">{{ error }}</p>
-    <div class="key-actions">
-      <button type="button" @click="emit('close')">返回</button
-      ><button type="submit" :disabled="saving">保存</button>
-    </div>
-  </form>
+      <div class="key-actions">
+        <button type="button" :disabled="saving" @click="cancel">取消</button>
+        <button type="submit" :disabled="saving">保存</button>
+      </div>
+    </form>
+  </dialog>
 </template>
 <style scoped>
-iframe {
+.plugin-settings {
+  width: min(500px, 90vw);
+  padding: 0;
+  border: 0;
+  color: inherit;
+  overflow: hidden;
+}
+.plugin-settings::backdrop {
+  background: #19163640;
+}
+form {
+  display: flex;
+  flex-direction: column;
+  max-height: 85vh;
+}
+.heading, .option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.heading {
+  padding: 15px 18px 15px 24px;
+  border-bottom: 1px solid var(--line);
+}
+.options {
+  padding: 18px 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.option {
+  min-height: 42px;
+}
+.option + .option {
+  margin-top: 12px;
+}
+.stacked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+label {
+  font-weight: 500;
+}
+select {
+  max-width: 62%;
+  min-height: 36px;
+}
+input[type=number] {
+  width: 88px;
+  text-align: right;
+}
+input[type=checkbox] {
+  accent-color: var(--accent);
+}
+.defaults {
+  padding: 4px 14px;
+  border-radius: 10px;
+  background: #f5f5fc;
+}
+* + .defaults, .key-error {
   margin-top: 16px;
+}
+.defaults .option + .option {
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.key-actions {
+  margin: 0;
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+}
+iframe {
   border: 0;
   width: 100%;
   height: 180px;

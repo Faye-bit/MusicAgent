@@ -7,6 +7,9 @@ import {
   Plus,
   MessageSquare,
   Blocks,
+  Monitor,
+  Globe,
+  ShieldCheck,
   Settings2,
   Paperclip,
   ArrowUp,
@@ -141,7 +144,8 @@ const info = ref<Info>()
 const approval = ref<Approval | null>(null)
 const editing = ref<{ plugin: Plugin; page: Page }>()
 async function settings(plugin: Plugin) {
-  editing.value = { plugin, page: await bridge().plugin_page(plugin.id) }
+  const page = await bridge().plugin_page(plugin.id)
+  if (panel.value === '插件管理') editing.value = { plugin, page }
 }
 function enabled(p: Plugin) {
   return info.value?.settings[p.id] ?? p.enabled
@@ -158,15 +162,18 @@ function configurable(p: Plugin) {
       info.value?.musicModels.some((m) => m.key.startsWith(p.id + '.')))
   )
 }
-function status(p: Plugin) {
+// 按插件声明的联网需求分组。清单读取失败时单独列出，避免误标为本地插件。
+const pluginGroups = computed(() => {
+  const plugins = info.value?.plugins ?? []
   return [
-    p.network && '联网',
-    p.paid && '可能付费',
-    enabled(p) !== p.enabled && '重启后生效',
-  ]
-    .filter(Boolean)
-    .join(' · ')
-}
+    { title: '本地插件', icon: Monitor, network: false },
+    { title: '联网插件', icon: Globe, network: true },
+    { title: '无法识别', icon: CircleAlert, network: undefined },
+  ].map(group => ({
+    ...group,
+    items: plugins.filter(p => p.network === group.network),
+  })).filter(group => group.items.length)
+})
 async function decide(allow: boolean) {
   const token = approval.value?.id
   if (!token) return
@@ -174,7 +181,7 @@ async function decide(allow: boolean) {
   if (approval.value?.id === token) approval.value = null
 }
 async function saved(message: string) {
-  closePanel()
+  editing.value = undefined
   await load()
   await readPosition()
   notify(message)
@@ -212,8 +219,7 @@ const canSave = computed(
     (apiKey.value.trim() || (canReuse.value && !apiKey.value)),
 )
 function closePanel() {
-  editing.value = undefined
-  if (saving.value) return
+  if (saving.value || editing.value) return
   apiKey.value = ''
   reveal.value = false
   keyError.value = ''
@@ -477,15 +483,12 @@ onMounted(() => {
     </nav>
     <footer>
       <button @click="panel = '插件管理'"><Blocks />插件管理</button>
-      <button @click="configure"><Settings2 />模型配置</button>
+      <button :disabled="!info" @click="configure"><Settings2 />模型配置</button>
     </footer>
   </aside>
   <main :class="{ empty: !tasks.length }">
     <header>
       <span>{{ current?.title || '新会话' }}</span>
-      <button @click="configure">
-        <b :class="{ ok: info?.configured }"></b>{{ info?.model || '连接中' }}
-      </button>
     </header>
     <section v-if="!tasks.length" class="landing">
       <div class="wave" aria-hidden="true">
@@ -706,11 +709,8 @@ onMounted(() => {
           <component :is="e.icon" />{{ e.title }}<ArrowUpRight />
         </button>
       </div>
-      <small v-if="!tasks.length" class="privacy"
-        >对话与音频属性会发送至规划模型，可能产生费用。联网插件需另行确认。</small
-      >
     </div>
-    <div class="toast" v-if="notice">{{ notice }}</div>
+    <div class="toast" v-if="notice && !panel">{{ notice }}</div>
   </main>
   <div
     v-if="panel"
@@ -718,49 +718,60 @@ onMounted(() => {
     @click.self="closePanel"
     @keydown.esc="closePanel"
   >
-    <section class="dialog">
+    <section class="dialog" :class="{ 'plugin-manager': panel === '插件管理' }">
       <div class="row">
-        <h2>{{ editing?.plugin.name ?? panel }}</h2>
+        <h2>{{ panel }}</h2>
+        <span v-if="notice && panel === '插件管理'" class="plugin-notice" role="status">{{ notice }}</span>
         <button @click="closePanel" :disabled="saving" aria-label="关闭">
           <X />
         </button>
       </div>
-      <PluginSettings
-        v-if="editing"
-        :plugin="editing.plugin.id"
-        :page="editing.page"
-        @close="editing = undefined"
-        @saved="saved"
-      />
-      <template v-else-if="panel === '插件管理'">
-        <div v-for="p in info?.plugins" :key="p.id" class="plugin">
-          <div class="row">
-            <strong
-              >{{ p.name }} <small>v{{ p.version }}</small></strong
-            >
-            <div class="plugin-actions">
-              <button
-                v-if="configurable(p)"
-                :data-plugin="p.id"
-                @click="settings(p)"
-              >
-                设置
-              </button>
-              <button
-                :aria-label="p.name"
-                role="switch"
-                :aria-checked="enabled(p)"
-                @click="toggle(p)"
-              >
-                <em />
-              </button>
+      <template v-if="panel === '插件管理'">
+        <!-- 原列表一直保留，关闭子窗口后无需重建列表或重新定位滚动条。 -->
+        <PluginSettings
+          v-if="editing"
+          :plugin="editing.plugin.id"
+          :name="editing.plugin.name"
+          :page="editing.page"
+          @close="editing = undefined"
+          @saved="saved"
+        />
+        <div class="plugin-list">
+          <section v-for="group in pluginGroups" :key="group.title">
+            <h3><component :is="group.icon" />{{ group.title }}</h3>
+            <div v-for="p in group.items" :key="p.id" class="plugin">
+              <div class="plugin-info">
+                <div class="plugin-title">
+                  <strong>{{ p.name }}</strong>
+                  <small>v{{ p.version }}</small>
+                  <small v-if="p.paid" class="paid">可能付费</small>
+                  <small v-if="enabled(p) !== p.enabled" class="pending">重启后生效</small>
+                </div>
+                <p v-if="available(p) && p.tools.length">{{ p.tools.join('、') }}</p>
+                <p v-if="enabled(p) && p.error" class="key-error">{{ p.error }}</p>
+              </div>
+              <div class="plugin-actions">
+                <button
+                  v-if="configurable(p)"
+                  :data-plugin="p.id"
+                  :aria-label="p.name + '设置'"
+                  @click="settings(p)"
+                >
+                  <Settings2 />设置
+                </button>
+                <button
+                  :aria-label="p.name"
+                  role="switch"
+                  :aria-checked="enabled(p)"
+                  @click="toggle(p)"
+                >
+                  <em />
+                </button>
+              </div>
             </div>
-          </div>
-          <p v-if="available(p) && p.tools.length">{{ p.tools.join('、') }}</p>
-          <p v-if="enabled(p) && p.error" class="key-error">{{ p.error }}</p>
-          <small v-if="status(p)">{{ status(p) }}</small>
+          </section>
         </div>
-        <p>插件与应用共享本机权限，请仅启用可信插件。</p>
+        <p class="plugin-warning"><ShieldCheck />插件与应用共享本机权限，请仅启用可信插件。</p>
       </template>
       <form v-else-if="info" class="key-form" @submit.prevent="saveModel">
         <label for="llm-base">服务地址（Base URL）</label>
@@ -789,7 +800,7 @@ onMounted(() => {
         </div>
         <div class="row">
           <label for="api-key">API Key</label>
-          <small>{{
+          <small v-if="!sameService || info.keySource !== '环境配置'">{{
             sameService ? info.keySource : '请填写新服务的密钥'
           }}</small>
         </div>
@@ -804,7 +815,7 @@ onMounted(() => {
             autocorrect="off"
             spellcheck="false"
             :disabled="saving"
-            :placeholder="canReuse ? '留空沿用当前密钥' : '粘贴 API Key'"
+            :placeholder="canReuse ? '' : '粘贴 API Key'"
           />
           <button
             type="button"
@@ -815,21 +826,14 @@ onMounted(() => {
           </button>
         </div>
         <p v-if="keyError" class="key-error" role="alert">{{ keyError }}</p>
-        <p>
-          支持 OpenAI 兼容的 Chat Completions
-          接口。对话、工具说明和音频属性会发送给所选服务，可能产生费用。
-        </p>
+        <p>支持 OpenAI 协议的 API 接口</p>
         <div class="key-actions">
           <button type="button" :disabled="saving" @click="closePanel">
             取消
           </button>
           <button type="submit" :disabled="saving || !canSave">
             <LoaderCircle v-if="saving" class="spin" />
-            {{
-              canReuse && !apiKey && info.keySource !== 'macOS 钥匙串'
-                ? '保存并将密钥存入钥匙串'
-                : '保存'
-            }}
+            保存
           </button>
         </div>
       </form>
